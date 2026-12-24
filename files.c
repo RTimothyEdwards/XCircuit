@@ -1980,7 +1980,6 @@ void importspice()
       spcfile = fopen(inname, "r");
       if (spcfile != NULL) {
          ReadSpice(spcfile);
-         Route(areawin, False);
          fclose(spcfile);
       }
       else {
@@ -5670,22 +5669,35 @@ void savefile(short mode)
    /* the object, instead of centering the object on the page.		*/
 
    if (multipage == 1 && !(xobjs.pagelist[areawin->page]->pmode & 1)) {
-      objectptr thisobj = xobjs.pagelist[areawin->page]->pageinst->thisobject;
-      float psscale = getpsscale(xobjs.pagelist[areawin->page]->outscale,
-			areawin->page);
+      Pagedata *thispage = xobjs.pagelist[areawin->page];
+      float psscale = getpsscale(thispage->outscale, areawin->page);
+      int bbwidth, bbheight;
 
       /* The top-level bounding box determines the size of an encapsulated */
       /* drawing, regardless of the PageBoundingBox numbers.  Therefore,   */
-      /* we size this to bound just the picture by closing up the 1" (72   */
-      /* PostScript units) margins, except for a tiny sliver of a margin   */
-      /* (4 PostScript units) which covers a bit of sloppiness in the font */
-      /* measurements.							   */
-	
-      fprintf(ps, "%%%%BoundingBox: 68 68 %d %d\n",
-	 (int)((float)thisobj->bbox.width * psscale)
-			+ xobjs.pagelist[areawin->page]->margins.x + 4,
-	 (int)((float)thisobj->bbox.height * psscale)
-			+ xobjs.pagelist[areawin->page]->margins.y + 4);
+      /* we size this to bound just the picture by closing up the margins  */
+      /* (default 1", or 72 PostScript units), except for a tiny sliver of */
+      /* a margin (4 PostScript units) which covers a bit of sloppiness in */
+      /* the font measurements.						   */
+
+      /* Use the same measurements as printpageobject(), which include the */
+      /* pin labels and info labels that are drawn only on the top level.  */
+
+      bbwidth = (int)((float)toplevelwidth(thispage->pageinst, NULL) * psscale);
+      bbheight = (int)((float)toplevelheight(thispage->pageinst, NULL) * psscale);
+
+      /* Landscape drawings are rotated on the page */
+
+      if (thispage->orient == 90) {
+	 int tmpdim = bbwidth;
+	 bbwidth = bbheight;
+	 bbheight = tmpdim;
+      }
+
+      fprintf(ps, "%%%%BoundingBox: %d %d %d %d\n",
+	 thispage->margins.x - 4, thispage->margins.y - 4,
+	 bbwidth + thispage->margins.x + 4,
+	 bbheight + thispage->margins.y + 4);
    }
    else if (xobjs.pagelist[0]->coordstyle == CM)
       fprintf(ps, "%%%%BoundingBox: 0 0 595 842\n");  /* A4 default (fixed by jdk) */

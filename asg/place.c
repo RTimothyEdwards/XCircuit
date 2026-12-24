@@ -95,6 +95,7 @@ int partition()
 	int p_count = 0, cont = FALSE;
 	FILE *temp = (debug_level < -3)?fopen("tree_stats", "a"):NULL;
 	
+	c_list = NULL;		/* May be left over from a failed import */
 	init_info();
 
 	build_clusters();
@@ -529,6 +530,11 @@ build_clusters()
     init_clusters(module_count, &initClusters);
     
     c_count = ilist_length(initClusters);
+    if (c_count < 2)		/* One module, so nothing to merge */
+    {
+	c_list = initClusters;
+	return;
+    }
     do
     {
 
@@ -561,7 +567,7 @@ build_clusters()
 	      ((*acceptance_fn)(initClusters->this) != TRUE)))
     {
 	error("build_clusters: tree pruned badly.");
-	exit(-1);
+	asg_abort();
     }
 
     if (debug_level < -2) fclose(tfile);
@@ -1835,7 +1841,7 @@ place_box(box, part)
     if (boxTile == NULL)	/* This shouldn't happen */
     {
 	error("place_box: No valid insertion found!!","");
-	exit(1);
+	asg_abort();
     }
     
     x = boxTile->x_pos;
@@ -2258,7 +2264,7 @@ place_partition(part, order)
 	if (temp == NULL)			      /* This shouldn't happen */
 	{
 	    error("place_partition: No valid insertion found!!","");
-	    exit(1);
+	    asg_abort();
 	}
 	
 	x_positions[part] = x;
@@ -3238,6 +3244,8 @@ rotate_module(m, rot)
 {
     int xs = m->x_size;
     int ys = m->y_size;
+    int ox = m->org_x;
+    int oy = m->org_y;
     tlist *t;
         
     /* Mark the rotation done */
@@ -3255,6 +3263,14 @@ rotate_module(m, rot)
     {
 	m->x_size = ys;
 	m->y_size = xs;
+    }
+
+    /* The object origin moves with the module */
+    switch (rot)
+    {
+	case NINETY:	  m->org_x = oy;  m->org_y = xs - ox;  break;
+	case ONE_EIGHTY:  m->org_x = xs - ox;  m->org_y = ys - oy;  break;
+	case TWO_SEVENTY: m->org_x = ys - oy;  m->org_y = ox;  break;
     }
 }
 /*---------------------------------------------------------------

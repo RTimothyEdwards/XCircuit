@@ -254,7 +254,7 @@ insert_all_modules(hroot, vroot, ml)
 	{
 	    fprintf(stderr, "ERROR: %s module %s did not insert into horz tilespace\n",
 		    mll->this->type, mll->this->name, mll->this);
-	    exit(-1);
+	    asg_abort();
 	}
 
 	t = insert_tile(vroot, yPos, xPos, yLen, xLen, mll->this);
@@ -264,7 +264,7 @@ insert_all_modules(hroot, vroot, ml)
 	{
 	    fprintf(stderr, "ERROR: %s module %s did not insert into vert tilespace\n",
 		    mll->this->type, mll->this->name, mll->this);
-	    exit(-1);
+	    asg_abort();
 	}
 
 	mll->this->placed = FALSE;	/* Reuse of flag, now used for printing */
@@ -1020,7 +1020,7 @@ add_modules(ml, p)
 	{
 	    fprintf(stderr, "ERROR: %s module %s did not insert into horz tilespace\n",
 		    mll->this->type, mll->this->name, mll->this);
-	    exit(-1);
+	    asg_abort();
 	}
 	if (debug_level == 4)
 	{
@@ -1038,7 +1038,7 @@ add_modules(ml, p)
 	{
 	    fprintf(stderr, "ERROR: %s module %s did not insert into vert tilespace\n",
 		    mll->this->type, mll->this->name, mll->this);
-	    exit(-1);
+	    asg_abort();
 	}
 
 	mll->this->placed = FALSE;	/* Reuse of flag, now used for printing */
@@ -1101,7 +1101,7 @@ unsigned hashE(tr)
 {
     /* Given a trail, hash your way to it */
         
-    unsigned hashval = (unsigned)(((int)tr->ex + ((int)tr->ex % 3)) % HASH_SIZE);
+    unsigned hashval = (unsigned)(((unsigned long)tr->ex + ((unsigned long)tr->ex % 3)) % HASH_SIZE);
 
     return (hashval);
 }
@@ -1213,18 +1213,18 @@ trail *best_trailE(ex)
     expn *ex;
 {
     /* This pops the best trail off of the hash table in <ex>: */
-    int i, bestIndex = FALSE; 
+    int i, bestIndex = -1; 
     int bestVal = FALSE;
     for (i=0; i<HASH_SIZE; i++) 
     {
 	if ((ex->queue[i] != NULL) && 
-	    ((bestVal == FALSE) || (ex->queue[i]->index <= bestVal)))
+	    ((bestIndex < 0) || (ex->queue[i]->index <= bestVal)))
 	{
 	    bestIndex = i;
 	    bestVal = ex->queue[i]->index;
 	}
     }
-    if (bestIndex == FALSE) return(NULL);
+    if (bestIndex < 0) return(NULL);
     else return((trail *)ipop(&ex->queue[bestIndex]));	
 }
 
@@ -1234,19 +1234,19 @@ trail *examine_best_trailE(ex)
     expn *ex;
 {
     /* simply returns the pointer to the best_trail for examination */
-    int i, bestIndex = FALSE; 
+    int i, bestIndex = -1; 
     int bestVal = FALSE;
 
     for (i=0; i<HASH_SIZE; i++) 
     {
 	if ((ex->queue[i] != NULL) && 
-	    ((bestVal == FALSE) || (ex->queue[i]->this->cost <= bestVal)))
+	    ((bestIndex < 0) || (ex->queue[i]->this->cost <= bestVal)))
 	{
 	    bestIndex = i;
 	    bestVal = ex->queue[i]->this->cost;
 	}
     }
-    if (bestIndex == FALSE) return(NULL);
+    if (bestIndex < 0) return(NULL);
     else return((trail *)(ex->queue[bestIndex]->this));	
 }
 
@@ -1272,6 +1272,7 @@ void delete_trail(t)
     /* Nuke the little commie: */
     pull_trail_from_all_arcs(t);		/* Pull from arc hash tables */
     remove_trailE(t, t->ex);			/* Pull from expn hash table */
+    t->tr = (tilist *)free_list(t->tr);
     my_free(t);
 }    
 
@@ -1405,7 +1406,7 @@ unsigned hashA(ex)
     expn *ex;
 {
     /* Given an expansion, hash your way to it */
-    unsigned hashval = (unsigned)(((int)ex + ((int)ex % 5)) % HASH_SIZE);
+    unsigned hashval = (unsigned)(((unsigned long)ex + ((unsigned long)ex % 5)) % HASH_SIZE);
     
     return (hashval);
 }
@@ -3240,6 +3241,21 @@ int in_trailCost_order(e1, e2)
 
 /*------------------------------------------------------------------------------------*/
 
+static void drop_net(n, expns)
+    net *n;
+    expnlist **expns;
+{
+    /* Remove all expansions of the given net from the list */
+
+    expnlist *exl, *keep = NULL;
+
+    for (exl = *expns; exl != NULL; exl = exl->next)
+	if (exl->this->n != n) push(exl->this, &keep);
+    *expns = keep;
+}
+
+/*------------------------------------------------------------------------------------*/
+
 int move_expns(expnsToMove)
     expnlist **expnsToMove;
 {
@@ -3254,9 +3270,9 @@ int move_expns(expnsToMove)
        appropriate arcs(tiles).  */
 
     expn *jEx;
-    expnlist *exl, *etemp, *terminationCandidates;
+    expnlist *exl, *terminationCandidates;
     trail *t, *temp;
-    trlist *trl, *ttemp, *trailsCompleted = NULL;
+    trlist *trl, *trailsCompleted = NULL;
 
     while(*expnsToMove != NULL)
     {
@@ -3269,46 +3285,34 @@ int move_expns(expnsToMove)
 	     exl != NULL; exl = exl->next)
 	{
 	    if (make_next_best_move(exl->this, &trailsCompleted) < 0) {
-	       error("move_expns:  make_next_best_move returned error condition");
-	       return -1;
+	       /* There is no way to finish this net.  Give up on it, but
+	          continue with the others. */
+	       drop_net(exl->this->n, expnsToMove);
+	       trailsCompleted = (trlist *)free_list(trailsCompleted);
+	       break;
 	    }
 	}
 
-	/* check all expansion groups for terminations: */
+	/* Check the best completed trail for terminations.  Terminating an
+	   expansion can invalidate the other trails, so they are left in place,
+	   to be found again on the next round. */
 	trl = (trlist *)sort_list(trailsCompleted, trail_cost_order);
-	while (trl != NULL)
-	{	    
-
-	    ttemp = trl->next;
+	if (trl != NULL)
+	{
 	    t = trl->this;
-
 	    terminationCandidates = check_for_termination(t);
-	    exl = terminationCandidates;
-	    while (exl != NULL)
+	    if (terminationCandidates != NULL)
 	    {
-		etemp = exl->next;
-		jEx = exl->this;/* Still to be terminated? */		
-		if (jEx != NULL)/* Other terminations may have superceded this one... */
+		jEx = terminationCandidates->this;
+		temp = examine_best_trail_in_expn_group(t->ex);
+		if ((jEx != NULL) && (temp == t))
 		{
-		    temp = examine_best_trail_in_expn_group(t->ex);
-		    if (temp == t)
-		    {
-			remove_trailE(t, t->ex);
-			terminate_expansion(t->ex, jEx, t->tr->this->this, t, expnsToMove);
-		    }
-		    free_list(terminationCandidates);
-		    /* Break added by Tim (9/24/03);		*/
-		    /* otherwise, exl is invalid on next loop	*/
-		    /* break; */
+		    remove_trailE(t, t->ex);
+		    terminate_expansion(t->ex, jEx, t->tr->this->this, t, expnsToMove);
 		}
-		else
-		{
-		    jEx = jEx;		/* NOP */
-		}
-		exl = etemp;
+		free_list(terminationCandidates);
 	    }
-	    trailsCompleted = (trlist *)free_list(trailsCompleted); /* Collect garbage */
-	    trl = ttemp;
+	    trailsCompleted = (trlist *)free_list(trailsCompleted);
 	}
     }
     return 0;

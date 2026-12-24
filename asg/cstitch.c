@@ -76,6 +76,19 @@ void std_insert_contents();
   void (*manage_contents__vsplit)() = null;
   void (*manage_contents__dead_tile)() = null;
 
+/* Put these back to their initial values.  The router changes them, so	*/
+/* this must be done before each new design.				*/
+
+void reset_tile_functions()
+{
+    solidp = std_solidp;
+    contents_equivalentp = std_contents_equivalentp;
+    insert_contents = std_insert_contents;
+    manage_contents__hmerge = manage_contents__vmerge = null;
+    manage_contents__hsplit = manage_contents__vsplit = null;
+    manage_contents__dead_tile = null;
+}
+
 
 /*------------------------------------------------------------------------ */
 tilist *list_neighbors();

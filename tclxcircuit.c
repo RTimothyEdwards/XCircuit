@@ -9547,10 +9547,27 @@ int xctcl_action(ClientData clientData,
 /* Argument-converting wrappers from Tk callback to Xt callback format	*/
 /*----------------------------------------------------------------------*/
 
+/* GUI_init() runs the event loop while it waits for the window to	*/
+/* appear.  During that time, areawin may be NULL, or be a window that	*/
+/* has no graphics context or page yet, so events must be ignored.	*/
+/* GUI_init() gets the actual window size when it is done waiting.	*/
+/*									*/
+/* Events from a window being destroyed must be ignored, too, because	*/
+/* the handlers draw in areawin, which may be gone already.		*/
+
+static Boolean window_ready(XEvent *eventPtr)
+{
+   if ((eventPtr->type == DestroyNotify) || (eventPtr->type == UnmapNotify))
+      return False;
+   return ((areawin != NULL) && (areawin->topinstance != NULL)) ? True : False;
+}
+
+/*----------------------------------------------------------------------*/
+
 void xctk_drawarea(ClientData clientData, XEvent *eventPtr)
 {
    Tcl_ServiceAll();
-   if (areawin->topinstance != NULL)
+   if (window_ready(eventPtr))
       drawarea(areawin->area, (caddr_t)clientData, (caddr_t)NULL);
 }
 
@@ -9558,6 +9575,7 @@ void xctk_drawarea(ClientData clientData, XEvent *eventPtr)
 
 void xctk_resizearea(ClientData clientData, XEvent *eventPtr)
 {
+   if (!window_ready(eventPtr)) return;
    resizearea(areawin->area, (caddr_t)clientData, (caddr_t)NULL);
    /* Callback to function "arrangetoolbar" */
    Tcl_Eval(xcinterp, "catch {xcircuit::arrangetoolbar $XCOps(focus)}");
@@ -9572,7 +9590,7 @@ void xctk_panhbar(ClientData clientData, XEvent *eventPtr)
 {
    XMotionEvent *mevent = (XMotionEvent *)eventPtr;
    u_int state = mevent->state;
-   if (state & (Button1Mask | Button2Mask))
+   if (window_ready(eventPtr) && (state & (Button1Mask | Button2Mask)))
       panhbar(areawin->scrollbarh, (caddr_t)clientData, (XButtonEvent *)eventPtr);
 }
 
@@ -9582,7 +9600,7 @@ void xctk_panvbar(ClientData clientData, XEvent *eventPtr)
 {
    XMotionEvent *mevent = (XMotionEvent *)eventPtr;
    u_int state = mevent->state;
-   if (state & (Button1Mask | Button2Mask))
+   if (window_ready(eventPtr) && (state & (Button1Mask | Button2Mask)))
       panvbar(areawin->scrollbarv, (caddr_t)clientData, (XButtonEvent *)eventPtr);
 }
 
@@ -9590,7 +9608,7 @@ void xctk_panvbar(ClientData clientData, XEvent *eventPtr)
 
 void xctk_drawhbar(ClientData clientData, XEvent *eventPtr)
 {
-   if (areawin->topinstance)
+   if (window_ready(eventPtr))
       drawhbar(areawin->scrollbarh, (caddr_t)clientData, (caddr_t)NULL);
 }
 
@@ -9598,7 +9616,7 @@ void xctk_drawhbar(ClientData clientData, XEvent *eventPtr)
 
 void xctk_drawvbar(ClientData clientData, XEvent *eventPtr)
 {
-   if (areawin->topinstance)
+   if (window_ready(eventPtr))
       drawvbar(areawin->scrollbarv, (caddr_t)clientData, (caddr_t)NULL);
 }
 
@@ -9606,7 +9624,7 @@ void xctk_drawvbar(ClientData clientData, XEvent *eventPtr)
 
 void xctk_endhbar(ClientData clientData, XEvent *eventPtr)
 {
-   if (areawin->topinstance)
+   if (window_ready(eventPtr))
       endhbar(areawin->scrollbarh, (caddr_t)clientData, (XButtonEvent *)eventPtr);
 }
 
@@ -9614,7 +9632,7 @@ void xctk_endhbar(ClientData clientData, XEvent *eventPtr)
 
 void xctk_endvbar(ClientData clientData, XEvent *eventPtr)
 {
-   if (areawin->topinstance)
+   if (window_ready(eventPtr))
       endvbar(areawin->scrollbarv, (caddr_t)clientData, (XButtonEvent *)eventPtr);
 }
 
@@ -9622,14 +9640,16 @@ void xctk_endvbar(ClientData clientData, XEvent *eventPtr)
 
 void xctk_zoomview(ClientData clientData, XEvent *eventPtr)
 {
-   zoomview((xcWidget)NULL, (caddr_t)clientData, (caddr_t)NULL);
+   if (window_ready(eventPtr))
+      zoomview((xcWidget)NULL, (caddr_t)clientData, (caddr_t)NULL);
 }
 
 /*----------------------------------------------------------------------*/
 
 void xctk_swapschem(ClientData clientData, XEvent *eventPtr)
 {
-   swapschem((int)((pointertype)clientData), -1, NULL);
+   if (window_ready(eventPtr))
+      swapschem((int)((pointertype)clientData), -1, NULL);
 }
 
 /*----------------------------------------------------------------------*/
@@ -10054,6 +10074,16 @@ XCWindowData *GUI_init(int objc, Tcl_Obj *const objv[])
    dpy = Tk_Display(tkwind);
 
    if (!done) {
+      XWindowAttributes wattr;
+
+      /* If the window is already on the screen (for example, because	*/
+      /* the startup script waited for it), then its visibility event	*/
+      /* is gone, and there might never be another one.			*/
+
+      if (XGetWindowAttributes(dpy, Tk_WindowId(newwin->area), &wattr) &&
+		(wattr.map_state == IsViewable))
+	 done = 1;
+
       while (!done) Tcl_DoOneEvent(0);
       Tk_DeleteEventHandler(newwin->area,
 		VisibilityChangeMask|StructureNotifyMask,

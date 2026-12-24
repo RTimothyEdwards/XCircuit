@@ -1229,7 +1229,10 @@ XCWindowData *create_new_window()
 {
    XCWindowData *newwindow;
 
-   newwindow = (XCWindowData *)malloc(sizeof(XCWindowData));
+   /* Clear everything, because window events can arrive before the */
+   /* rest of the structure has been filled in by GUI_init().	   */
+
+   newwindow = (XCWindowData *)calloc(1, sizeof(XCWindowData));
 
 #ifndef TCL_WRAPPER
 #ifdef HAVE_XPM

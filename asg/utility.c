@@ -34,6 +34,8 @@
 #include "externs.h"
 #include "psfigs.h"
 #include "asg_module.h"
+#include <math.h>
+#include <strings.h>
 
 /*---------------------------------------------------------------
  * Forward References
@@ -573,6 +575,73 @@ default: error("add_in_out: terminal with bad direction", name);
  * ------------------------------------------------------------------------
  */
 
+/* Recognize supply nets by name.  Returns VDD, GND, or 0.  Allows a	*/
+/* prefix "a" or "d" and a short suffix, as in "avdd", "vssd1", "vddio"	*/
+
+int asg_supply_net(name)
+    char *name;
+{
+    static struct { char *base; int type; } supplies[] = {
+	{"vdd", VDD}, {"vcc", VDD}, {"vpwr", VDD}, {"vpb", VDD},
+	{"vss", GND}, {"gnd", GND}, {"vgnd", GND}, {"vee", GND}, {"vnb", GND},
+	{NULL, 0}
+    };
+    int i, len, pass;
+
+    if (!strcmp(name, "0")) return GND;
+    for (pass = 0; pass < 2; pass++) {
+	for (i = 0; supplies[i].base != NULL; i++) {
+	    len = strlen(supplies[i].base);
+	    if (strncasecmp(name, supplies[i].base, len)) continue;
+	    if (strspn(name + len, "0123456789adioADIO_!") == strlen(name + len))
+		return supplies[i].type;
+	}
+	if ((*name == 'a') || (*name == 'd') || (*name == 'A') || (*name == 'D')) name++;
+	else break;
+    }
+    return 0;
+}
+
+/* True if a MOSFET bulk connection does not need to be drawn */
+
+int asg_bulk_supply(char *name, int ptype)
+{
+    return asg_supply_net(name) == (ptype ? VDD : GND);
+}
+
+/* Size a module from the pin positions of the xcircuit object.	*/
+
+void asg_module_geometry(m, obj)
+    module *m;
+    objectptr obj;
+{
+    genericptr *pgen;
+    int x1 = -2, x2 = 2, y1 = -2, y2 = 2, px, py;
+
+    for (pgen = obj->plist; pgen < obj->plist + obj->parts; pgen++) {
+	if (IS_LABEL(*pgen) && TOLABEL(pgen)->pin == LOCAL) {
+	    px = (int)rint((double)TOLABEL(pgen)->position.x / ASG_GRID);
+	    py = (int)rint((double)TOLABEL(pgen)->position.y / ASG_GRID);
+	    x1 = MIN(x1, px);  x2 = MAX(x2, px);
+	    y1 = MIN(y1, py);  y2 = MAX(y2, py);
+	}
+	else if (IS_POLYGON(*pgen)) {
+	    polyptr poly = TOPOLY(pgen);
+	    int i;
+	    for (i = 0; i < poly->number; i++) {
+		x1 = MIN(x1, (int)floor((double)poly->points[i].x / ASG_GRID));
+		x2 = MAX(x2, (int)ceil((double)poly->points[i].x / ASG_GRID));
+		y1 = MIN(y1, (int)floor((double)poly->points[i].y / ASG_GRID));
+		y2 = MAX(y2, (int)ceil((double)poly->points[i].y / ASG_GRID));
+	    }
+	}
+    }
+    m->org_x = -x1;
+    m->org_y = -y1;
+    m->x_size = x2 - x1;
+    m->y_size = y2 - y1;
+}
+
 void add_xc_term(type, pinName, netName, index, numpins)
     char *type;
     char *pinName;
@@ -622,44 +691,66 @@ void add_xc_term(type, pinName, netName, index, numpins)
     if (locPin != pinName)
        tt->name = locPin;
     else {
-       tt->name = (char *)calloc(1, TERM_NAME_SIZE);
-       sprintf(tt->name, pinName);
+       tt->name = strdup(pinName);
     }
 
     /* Treat all (analog) signals as "inout", but determine which side	*/
     /* is closest to the pin position.					*/
     /* sprintf(tt->name, "inout_%d", index); */ /* former behavior */
 
-    tt->x_pos = x;
-    tt->y_pos = y;
+    tt->pin = strdup(tt->name);
+    tt->pin_x = x;
+    tt->pin_y = y;
 
-    /* Check for position of label relative to the object center and 	*/
-    /* set value as IN/LEFT, OUT/RIGHT, etc.				*/
-    /* Divide the object's bounding box into quadrants based on		*/
-    /* diagonals through the center, and give the pin a placement LEFT	*/
-    /* (IN), RIGHT (OUT) accordingly.					*/
+    /* Convert to SPAR units relative to the module's lower left corner,	*/
+    /* and move the terminal straight out to just beyond the nearest side.	*/
+    {
+	module *m = curobj_module;
+	int gx = m->org_x + (int)rint((double)x / ASG_GRID);
+	int gy = m->org_y + (int)rint((double)y / ASG_GRID);
+	int dl = gx, dr = m->x_size - gx, db = gy, dt = m->y_size - gy;
 
-    a = (x - xc_inst->bbox.lowerleft.x) * xc_inst->bbox.height;
-    b = (y - xc_inst->bbox.lowerleft.y) * xc_inst->bbox.width;
-    c = a - (xc_inst->bbox.width * xc_inst->bbox.height);
+	if (dt <= db && dt <= dl && dt <= dr) {
+	    tt->side = UP;  gy = m->y_size + 1;
+	}
+	else if (db <= dl && db <= dr) {
+	    tt->side = DOWN;  gy = -1;
+	}
+	else if (dl <= dr) {
+	    tt->side = LEFT;  gx = -1;
+	}
+	else {
+	    tt->side = RIGHT;  gx = m->x_size + 1;
+	}
+	tt->x_pos = gx;
+	tt->y_pos = gy;
+    }
 
-    if ((a < b) && (c < -b)) {
-       tt->type = IN;
-       tt->side = LEFT;
+    /* Signal flow is independent of the side:  MOSFET gates and the first	*/
+    /* pin of two-terminal devices are inputs, drains and second pins are	*/
+    /* outputs.  SPAR rotates modules so that flow is left to right.		*/
+    if (!strncmp(type, "::", 2))	/* Generated symbol for a subcircuit */
+	tt->type = (tt->side == LEFT) ? IN : OUT;
+    else if (numpins == 2)
+	tt->type = (index == 0) ? IN : OUT;
+    else if (!strcmp(locPin, "G"))
+	tt->type = IN;
+    else if (!strcmp(locPin, "D"))
+	tt->type = OUT;
+    else
+	tt->type = INOUT;
+    if (tt->type == OUT) curobj_module->primary_out = tt;
+
+    /* Supplies are not routed; they get a net symbol instead */
+    if (asg_supply_net(netName)) {
+	tt->type = asg_supply_net(netName);
+	if (curobj_module->primary_out == tt) curobj_module->primary_out = NULL;
+	tt->nt = NULL;
+	tt->name = strdup(netName);
+	curobj_module->terms = (tlist *)concat_list(tt, curobj_module->terms);
+	return;
     }
-    else if (a < b) {
-       tt->side = UP;
-       tt->type = INOUT;
-    }
-    else if (c < -b) {
-       tt->side = BOTTOM;
-       tt->type = OUTIN;
-    }
-    else {
-       tt->side = RIGHT;
-       tt->type = OUT;
-    }
-    
+
     curobj_module->terms = (tlist *)concat_list(tt, curobj_module->terms);
 
     /* tie the term back into the list of terms on this net */

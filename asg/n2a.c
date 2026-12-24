@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <ctype.h>
 #include <string.h>
+#include <setjmp.h>
 #include <sys/time.h>	
 #include <sys/resource.h>
 
@@ -69,7 +70,7 @@ float partition_ratio=DEF_PARTITION_RATIO; 	/* -r qualifier, used for clustering
 int compute_aspect_ratios = FALSE;		/* -a flag, in parsing - compute aspect ratios*/
 int Xcanvas_scaling = FALSE;	   		/* -b flag (use XCanvas scaling) */
 int max_partition_conn =  MAX_PARTITION_CONN; 	/* -c qualifier, used for clustering */
-int debug_level = 11;			      	/* -d qualifier, sets the debug level */
+int debug_level = 0;			      	/* -d qualifier, sets the debug level */
 int stopAtFirstCut = FALSE;			/* -f flag; terminates GR early */
 int congestion_rule = 2; 			/* -g qualifier, used for conGestion */
 int do_hand_placement = FALSE;			/* -h flag */
@@ -83,7 +84,7 @@ int partition_rule =  DEF_PARTITION_RULE; 	/* -p qualifier, used for clustering 
 int recordStats = FALSE;			/* -q flag; quality stats collection on*/
 int max_partition_size =  MAX_PARTITION_SIZE; 	/* -s qualifier, used for clustering */
 int turn_mode = TIGHT;			        /* Used to choose the cornering alg */
-int useSlivering = TRUE;			/* -v flag; removes sliVer corrections */
+int useSlivering = FALSE;			/* -v flag; removes sliVer corrections */
 int useAveraging = FALSE;			/* -w flag; turns Weighted averaging on*/
 int latex = FALSE;				/* -x flag; modified PostScript header */
 int recordTiming = FALSE;			/* -y flag; turns time collection on */
@@ -206,6 +207,92 @@ int SetDebugLevel(int *level)
 }
 
 /*--------------------------------------------------------------*/
+/* Abandon the import after an internal error, returning to	*/
+/* Route().							*/
+/*--------------------------------------------------------------*/
+
+static jmp_buf asg_jump;
+
+void asg_abort()
+{
+    longjmp(asg_jump, 1);
+}
+
+/*--------------------------------------------------------------*/
+/* The placer sometimes overlaps modules, which the router	*/
+/* cannot handle.  Move modules up until all of them are clear	*/
+/* of each other, with room for wires in between.		*/
+/*--------------------------------------------------------------*/
+
+#define ROUTE_MARGIN 24		/* Space for wires around the drawing */
+#define MODULE_GAP 4		/* Minimum space between modules */
+
+extern int stack_placement(void);
+
+static void separate_modules()
+{
+    mlist *ml, *ml2;
+    module *m, *m2;
+    int moved;
+
+    for (ml = modules; ml != NULL; ml = ml->next) {
+	m = ml->this;
+	do {
+	    moved = FALSE;
+	    for (ml2 = modules; ml2 != ml; ml2 = ml2->next) {
+		m2 = ml2->this;
+		if ((m->x_pos < m2->x_pos + m2->x_size + MODULE_GAP) &&
+			(m2->x_pos < m->x_pos + m->x_size + MODULE_GAP) &&
+			(m->y_pos < m2->y_pos + m2->y_size + MODULE_GAP) &&
+			(m2->y_pos < m->y_pos + m->y_size + MODULE_GAP)) {
+		    m->y_pos = m2->y_pos + m2->y_size + MODULE_GAP;
+		    moved = TRUE;
+		}
+	    }
+	} while (moved == TRUE);
+    }
+}
+
+/*--------------------------------------------------------------*/
+/* Break up a very wide placement into banks, one above the	*/
+/* other.  Besides being hard to read, a wide drawing can run	*/
+/* past the limits of xcircuit's 16-bit coordinates.  Modules	*/
+/* in the same column stay together.				*/
+/*--------------------------------------------------------------*/
+
+#define FOLD_WIDTH 600		/* Leave anything narrower than this alone */
+#define FOLD_ASPECT 3		/* Approximate width / height of the result */
+#define FOLD_GAP 16		/* Space between banks */
+
+static void fold_placement()
+{
+    mlist *ml;
+    module *m;
+    int x1 = 100000, x2 = -100000, y1 = 100000, y2 = -100000;
+    int width, height, banks, bank;
+
+    for (ml = modules; ml != NULL; ml = ml->next) {
+	m = ml->this;
+	x1 = MIN(x1, m->x_pos + m->org_x);
+	x2 = MAX(x2, m->x_pos + m->org_x);
+	y1 = MIN(y1, m->y_pos);
+	y2 = MAX(y2, m->y_pos + m->y_size);
+    }
+    width = x2 - x1 + 1;
+    height = y2 - y1 + FOLD_GAP;
+    if (width <= FOLD_WIDTH) return;
+
+    for (banks = 1; width > FOLD_ASPECT * height * banks * banks; banks++);
+    width = (width + banks - 1) / banks;
+    for (ml = modules; ml != NULL; ml = ml->next) {
+	m = ml->this;
+	bank = (m->x_pos + m->org_x - x1) / width;
+	m->x_pos -= bank * width;
+	m->y_pos -= bank * height;
+    }
+}
+
+/*--------------------------------------------------------------*/
 /* Route --							*/
 /*								*/
 /* This method is used to route all the modules.... 		*/
@@ -227,15 +314,33 @@ void Route(XCWindowData *areastruct, Boolean bIsSparmode)
     extern char *optarg;
     int collapseNullModules = FALSE;
     int useBlockPartitioning = FALSE;
+    int stacked = FALSE;
 
     outputFile = stdout;
+    reset_tile_functions();
+
+    if (modules == NULL) {
+	fprintf(stderr, "No devices found in the SPICE file.\n");
+	return;
+    }
+    if (setjmp(asg_jump) != 0) {
+	fprintf(stderr, "SPICE import failed:  internal error in place and route.\n");
+	return;
+    }
 
     if (recordTiming == TRUE)
        mark_time(timingFile, "parse", &diffTime);
 
     /* place */
 
-    if (do_hand_placement == FALSE) {
+    /* Transistor circuits are placed by current flow;  see stack.c */
+
+    if ((includeSysterms == FALSE) && (stack_placement() == TRUE)) {
+	fprintf(stderr, "Placing transistor stacks...");
+	stacked = TRUE;
+	modulesJustPlaced = partitions[0];
+    }
+    else if (do_hand_placement == FALSE) {
 	fprintf(stderr,"Placing internal modules...");
 	if (useBlockPartitioning == FALSE)
 	   partition_count = partition();
@@ -332,14 +437,20 @@ void Route(XCWindowData *areastruct, Boolean bIsSparmode)
     }
     else if (do_routing == TRUE) {
 
-	/* TEST! Tim 4/30/2012 --- put a large buffer area around the	*/
-	/* area.  Area calculation seems to assume that lower bound is	*/
-	/* zero and _sizes seem to be calculated from zero to max so	*/
-	/* that negative numbers are not represented.  Below is just a	*/
-	/* hack---we need to calculate the bounding box of the space	*/
-	/* needed for the routing, correctly.				*/
+	/* The routing area is the bounding box of the modules plus a margin */
 
-	xfloor = yfloor = -72;
+	if (stacked == FALSE) separate_modules();
+	fold_placement();
+	x1 = y1 = 100000;
+	x2 = y2 = -100000;
+	for (ml = modules; ml != NULL; ml = ml->next) {
+	    x1 = MIN(x1, ml->this->x_pos);
+	    y1 = MIN(y1, ml->this->y_pos);
+	    x2 = MAX(x2, ml->this->x_pos + ml->this->x_size);
+	    y2 = MAX(y2, ml->this->y_pos + ml->this->y_size);
+	}
+	xfloor = x1 - ROUTE_MARGIN;
+	yfloor = y1 - ROUTE_MARGIN;
 
 	/* No terminals are to be placed, hence no incremental routing. */
 
@@ -349,8 +460,8 @@ void Route(XCWindowData *areastruct, Boolean bIsSparmode)
 	fprintf(stderr,"Adding modules to routing space, Global Routing commenced...");
 
 	create_routing_space(modulesJustPlaced, currentPartition,
-			x_sizes[currentPartition] - xfloor,
-			y_sizes[currentPartition] - yfloor, 
+			x2 + ROUTE_MARGIN - xfloor,
+			y2 + ROUTE_MARGIN - yfloor,
 			xfloor, yfloor);
 
 	nl = first_global_route(modulesJustPlaced, currentPartition, 

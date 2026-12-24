@@ -6,6 +6,9 @@ EXTRA_DIST =
 
 INCLUDES = -I.. ${INC_SPECS}
 
+# This code is K&R C, which gcc 14 and newer reject by default
+AM_CFLAGS = -std=gnu89 -fcommon -fpermissive
+
 SUBDIRS =
 SUBLIB =
 

@@ -149,12 +149,12 @@ void AddNTermModule(char *name, char *type, int N, ...)
 
    // Create a new Module (Capacitor, Resistor, Inductor or Buffer, Inverter gate etc)
    curobj_module = newobject(name, type);  
+   if (curobj_module == NULL) return;		/* Too many modules */
 
    // Get the corresponding XCircuit object and get the object dimensions
    pobj = NameToObject(type, NULL, FALSE);
    if (pobj != NULL) {
-      curobj_module->x_size = pobj->bbox.width;
-      curobj_module->y_size = pobj->bbox.height;
+      asg_module_geometry(curobj_module, pobj);
    }
    else {
       error("AddNTermModule: No such object", type);
@@ -200,6 +200,7 @@ void AddModuleTerm(char *type, char *netName, int portnum, int allports)
 {
    net *pNet;
 
+   if (curobj_module == NULL) return;
    pNet = get_net(netName);
    
    // If Input Node does not exist in the global database
@@ -207,6 +208,18 @@ void AddModuleTerm(char *type, char *netName, int portnum, int allports)
 	 newnode(netName);
    }
    add_xc_term(type, NULL, netName, portnum, allports);
+}
+
+/*--------------------------------------------------------------*/
+/* Add a terminal to the current module, for a pin whose name	*/
+/* is known.							*/
+/*--------------------------------------------------------------*/
+
+void AddModulePin(char *type, char *pinName, char *netName, int portnum, int allports)
+{
+    if (curobj_module == NULL) return;
+    if (get_net(netName) == NULL) newnode(netName);
+    add_xc_term(type, pinName, netName, portnum, allports);
 }
 
 /*---------------------------------------------------------------

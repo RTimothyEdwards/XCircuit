@@ -9,6 +9,22 @@
 % Depend ACAMP source sinusoid
 
 % XCircuitLib library objects for ASG SPICE
+/SUPPLY {
+% trivial
+begingate
+1 1.00 -24 0 24 0 2 polygon
+endgate
+} def
+
+/GROUND {
+% trivial
+begingate
+1 1.00 -24 0 24 0 2 polygon
+1 1.00 -16 -8 16 -8 2 polygon
+1 1.00 -8 -16 8 -16 2 polygon
+endgate
+} def
+
 /CAPC {
 << /value (1.0) /units (p) /@index (?) /p_jst 20 /p_rot 0 >> begingate
 1 1.00 0 -64 0 -6 2 polygon
@@ -89,15 +105,15 @@ endgate
 } def
 
 /VAMP {
-<< /value (5) /p_jst 20 /p_rot 0 >> begingate
+<< /value (5) /@index (?) /p_jst 20 /p_rot 0 >> begingate
 1.00 0 0 0 source
 (+) {/Symbol cf} 2 5 p_rot 1.00 0 18 label
 (-) {/Symbol cf} 2 5 p_rot 1.00 0 -18 label
 1.000 0.000 0.000 scb
-(2) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
-(1) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+(P) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(M) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
 0.180 0.545 0.341 scb
-mark value (spice:V%i %pP %pM ) {/Times-Roman cf} ctmk 20 0 1.00 -96 -160 
+mark value ( %pP %pM ) @index (spice:V) {/Times-Roman cf} ctmk 20 0 1.00 -96 -160 
 infolabel
 sce
 mark (V) {hS} value {/Times-Roman cf} ctmk p_jst p_rot 1.00 48 0 label
@@ -118,15 +134,15 @@ endgate
 } def
 
 /IAMP {
-<< /value (1) /units (m) /p_jst 20 /p_rot 0 >> begingate
+<< /value (1) /units (m) /@index (?) /p_jst 20 /p_rot 0 >> begingate
 1.00 0 0 0 source
 1 0.75 0 20 0 -8 2 polygon
 0.80 180 0 -20 arrowhead
 1.000 0.000 0.000 scb
-(2) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
-(1) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+(P) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(M) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
 0.180 0.545 0.341 scb
-mark units value (spice:I%i %pP %pM ) {/Times-Roman cf} ctmk 20 0 1.00 -96 -160 
+mark units value ( %pP %pM ) @index (spice:I) {/Times-Roman cf} ctmk 20 0 1.00 -96 -160 
 infolabel
 sce
 mark (A) units {hS} value {/Times-Roman cf} ctmk p_jst p_rot 1.00 48 0 label
@@ -161,7 +177,7 @@ endgate
 1.00 270 << /p_jst 17 /p_rot 90 >> /ACAMP libinst
 
 /NMOS3 {
-<< /width (3) /length (2) /model (nmos) /@index (?) /p_jst 20 /p_rot 0 >> begingate
+<< /width (3) /length (2) /model (nmos) /bulk (GND) /@index (?) /p_jst 20 /p_rot 0 >> begingate
 1 1.00 0 -64 0 -28 -32 -28 -32 28 0 28 0 64 6 polygon
 1 1.00 -44 -28 -44 28 2 polygon
 1 1.00 -44 0 -64 0 2 polygon
@@ -170,7 +186,7 @@ endgate
 (S) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
 (D) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
 0.180 0.545 0.341 scb
-mark length ( L=) width ( W=) model ( %pD %pG %pS GND ) @index (spice:M) {/Times-Roman cf} 
+mark length ( L=) width ( W=) model ( ) bulk ( %pD %pG %pS ) @index (spice:M) {/Times-Roman cf} 
 ctmk 4 0 1.00 -244 -139 infolabel
 mark ( %x %y) width ( ) length (sim:n %pG %pD %pS ) {/Times-Roman cf} ctmk 4 0 1.00 
 -244 -187 infolabel
@@ -183,7 +199,7 @@ endgate
 1.00 270 << /p_jst 17 /p_rot 90 >> /NMOS3 libinst
 
 /PMOS3 {
-<< /width (3) /length (2) /model (nmos) /@index (?) /p_jst 20 /p_rot 0 >> begingate
+<< /width (3) /length (2) /model (nmos) /bulk (Vdd) /@index (?) /p_jst 20 /p_rot 0 >> begingate
 1 1.00 -44 -28 -44 28 2 polygon
 1 1.00 -60 0 -64 0 2 polygon
 1 1.00 0 -64 0 -28 -32 -28 -32 28 0 28 0 64 6 polygon
@@ -193,7 +209,7 @@ endgate
 (D) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
 (G) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
 0.180 0.545 0.341 scb
-mark length ( L=) width ( W=) model ( %pD %pG %pS Vdd ) @index (spice:M) {/Times-Roman cf} 
+mark length ( L=) width ( W=) model ( ) bulk ( %pD %pG %pS ) @index (spice:M) {/Times-Roman cf} 
 ctmk 4 0 1.00 -196 -139 infolabel
 mark ( %x %y) width ( ) length (sim:p %pG %pD %pS ) {/Times-Roman cf} ctmk 4 0 1.00 
 -196 -187 infolabel

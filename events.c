@@ -6401,12 +6401,18 @@ void resizearea(xcWidget w, caddr_t clientdata, caddr_t calldata)
    Arg	wargs[2];
 #endif
    XEvent discard;
-   int savewidth = areawin->width, saveheight = areawin->height;
+   int savewidth, saveheight;
    XCWindowData *thiswin;
 #ifndef HAVE_CAIRO
    XGCValues values;
 #endif /* !HAVE_CAIRO */
    UNUSED(w); UNUSED(clientdata); UNUSED(calldata);
+
+   /* Ignore events which arrive before the window has been set up */
+   if ((areawin == NULL) || (areawin->topinstance == NULL)) return;
+
+   savewidth = areawin->width;
+   saveheight = areawin->height;
 
    if ((dpy != NULL) && xcIsRealized(areawin->area)) {
 

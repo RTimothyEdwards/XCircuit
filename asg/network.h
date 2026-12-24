@@ -201,11 +201,11 @@
 
 #define MAX_MOD	256	/* maximum number of modules */
 
-#define CHANNEL_HEIGHT 48
-#define CHANNEL_LENGTH 48
+#define CHANNEL_HEIGHT 8
+#define CHANNEL_LENGTH 8
 #define MAX_DEPTH 12	/* maximum length of module box string */
-#define WHITE_SPACE 36 	/* multiplier * # terms on a side for routing space */
-#define CC_SPACE 48 	/* min routing space between cross-coupled modules*/
+#define WHITE_SPACE 5 	/* multiplier * # terms on a side for routing space */
+#define CC_SPACE 8 	/* min routing space between cross-coupled modules*/
 
 /* 
  * Rents rule: SIZE = A |Connections| ** B with  .5 < A < 5 and .4 < B < .8 
@@ -214,9 +214,9 @@
  */
 
 /* these are now just the default maxes, see the command line */
-#define MAX_PARTITION_SIZE 4		/* 4 should we follow rent's rule? */
+#define MAX_PARTITION_SIZE 6		/* 4 should we follow rent's rule? */
 #define MAX_PARTITION_CONN 24		/* 24 connections from inside to outside */
-#define DEF_PARTITION_RULE 3    	/* enable the -c and -s flags for partitioning */
+#define DEF_PARTITION_RULE 1    	/* enable the -c and -s flags for partitioning */
 #define DEF_PARTITION_RATIO 3.0 	/* sets the ratio used by rule number 2 */
 #define CC_SEARCH_LEVEL 2		/* only look for modules that are cross 
 					   coupled to two levels of removal */
@@ -299,6 +299,8 @@ struct term_struct
     module *mod;
     int side; 		/* side of the module on which it apears */
     int type; 		/* direction in, out, inout, outin for this module */
+    int pin_x, pin_y;	/* actual pin position, in xcircuit object coordinates */
+    char *pin;		/* pin name in the xcircuit object */
     net *nt;   		/* the net that this terminal belongs to */
 };
 
@@ -317,12 +319,16 @@ struct mod_struct
     int flag;		/* flag for recursive marking */
     int placed;		/* marks that the critter has been placed within a partition */
     int rot;		/* rotation */
+    int mirror;		/* flipped left to right (before rotation) */
     tile *htile;	/* Tile in the horizontal routing space to which this module is assigned */
     tile *vtile;	/* Tile in the vertical routing space to which this module is assigned */
     term *primary_in;	/* the primary input terminal */
     term *primary_out;	/* the primary output terminal */
     tlist *terms;	/* the terminals on this module */
     var  *fx, *fy;     	/* Fuzzy X and Fuzzy Y positions for this module */ 
+    int org_x, org_y;	/* object origin relative to module lower left */
+    int nparams;	/* xcircuit parameters to set on the instance */
+    char *pkey[8], *pval[8];
     
 };
 
@@ -345,6 +351,7 @@ struct net_struct
     list *expns;	/* Used in both local & global routing; */
     list *done;		/* Records expansions that are completed */
     list *route;	/* used in local routing */
+    struct asg_wires *wires;	/* cleaned-up route, for drawing */
 };
 
 struct rng_struct
@@ -416,6 +423,39 @@ struct link_list
 };
 
 
+
+extern module *newobject();
+extern net *get_net();
+extern void newnode();
+
+
+/* One SPAR unit is this many xcircuit units (one snap space) */
+#define ASG_GRID 16
+typedef struct {
+    int x1, y1, x2, y2;		/* Always x1 <= x2 and y1 <= y2 */
+} asg_seg;
+
+typedef struct asg_wires {
+    asg_seg *seg;
+    int nseg;
+} asg_wires;
+
+extern module *curobj_module;
+extern void asg_module_geometry();
+extern void asg_add_segment(net *, int, int, int, int);
+extern void asg_clean_wires(net *);
+extern void asg_check_wires(nlist *);
+extern void asg_reroute(void);
+extern void asg_draw_module(XCWindowData *, module *);
+extern void asg_draw_wires(XCWindowData *, net *);
+extern void asg_label_net(XCWindowData *, net *);
+
+#ifndef MAX
+#define MAX(a,b) (((a)>(b))?(a):(b))
+#endif
+#ifndef MIN
+#define MIN(a,b) (((a)<(b))?(a):(b))
+#endif
 #endif
 /*---------------------------------------------------------------
  * END OF FILE

@@ -167,7 +167,7 @@ void push(what, l)
     list *ll;
     if ((ll = (list *)calloc(1, sizeof(list))) == NULL)
     {
-	fprintf(stderr,"\nNo more room (push)");	exit(0);
+	fprintf(stderr,"\nNo more room (push)");	asg_abort();
     }
     else
     {
@@ -1004,7 +1004,7 @@ void ipush(what, l)
     ilist *ll;
     if ((ll = (ilist *)calloc(1, sizeof(ilist))) == NULL)
     {
-	fprintf(stderr,"\nNo more room (ipush)");	exit(0);
+	fprintf(stderr,"\nNo more room (ipush)");	asg_abort();
     }
     else
     {

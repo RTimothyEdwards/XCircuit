@@ -111,7 +111,8 @@ am_libasg_a_OBJECTS = var.$(OBJEXT) list.$(OBJEXT) cstitch.$(OBJEXT) \
 	psfigs.$(OBJEXT) debug.$(OBJEXT) utility.$(OBJEXT) \
 	parse_support.$(OBJEXT) global_route.$(OBJEXT) \
 	local_route.$(OBJEXT) place.$(OBJEXT) terminals.$(OBJEXT) \
-	n2a.$(OBJEXT) asg.$(OBJEXT) asg_module.$(OBJEXT)
+	n2a.$(OBJEXT) asg.$(OBJEXT) asg_module.$(OBJEXT) \
+	stack.$(OBJEXT) reroute.$(OBJEXT)
 libasg_a_OBJECTS = $(am_libasg_a_OBJECTS)
 AM_V_P = $(am__v_P_$(V))
 am__v_P_ = $(am__v_P_$(AM_DEFAULT_VERBOSITY))
@@ -272,7 +273,7 @@ PKG_CONFIG_LIBDIR =
 PKG_CONFIG_PATH = 
 PYTHON = 
 RANLIB = ranlib
-REVISION = 46
+REVISION = 47
 SET_MAKE = 
 SHDLIB_EXT = .so
 SHELL = /bin/sh
@@ -282,6 +283,9 @@ SPICE_EXEC = ngspice
 STARTUP_FILE = xcstartup.tcl
 STDLIBS = 
 STRIP = 
+# This code is K&R C, which gcc 14 and newer reject by default
+AM_CFLAGS = -std=gnu89 -fcommon -fpermissive
+
 SUBDIRS = 
 SUBLIB = 
 TCL_LIB_DIR = /usr/lib64 
@@ -361,7 +365,7 @@ INCLUDES = -I.. ${INC_SPECS}
 noinst_LIBRARIES = libasg.a
 libasg_a_SOURCES = \
    var.c list.c cstitch.c psfigs.c debug.c utility.c parse_support.c \
-   global_route.c local_route.c place.c terminals.c n2a.c asg.c asg_module.c
+   global_route.c local_route.c place.c terminals.c n2a.c asg.c asg_module.c stack.c reroute.c
 
 all: all-recursive
 

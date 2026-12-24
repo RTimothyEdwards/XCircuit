@@ -206,6 +206,17 @@ static nodeclient_t *add_hashtab(hash_t *tab, uchar *str, hashload_t payload)
 #define error(d,c,s)    do { scan->errdeck=d; scan->errcard=c; parse_error(scan,s); } while(0)
 #define checkvalid(d,q)  scanner_checkvalid(d,q)
 
+/* Report a card with too few fields, so that the caller can skip it */
+
+static int valid_card(deck_t *dp, int nfields, char *msg)
+{
+    if (scanner_checkvalid(dp, nfields)) return 1;
+    Fprintf(stderr, "SPICE import: %s \"%s\" ignored\n", msg,
+		(dp->card && dp->card->str) ? dp->card->str : "");
+    return 0;
+}
+
+
 static eqn_t parseval(deck_t *d, card_t *c, uchar *val)
 {
   uchar *ps;
@@ -545,10 +556,9 @@ static subckt_t *new_subckt(deck_t **thedeckpp, subckt_t *parent, scanner_t *sca
 	    }
 	  qtyx++;
 	}
-      if(a=='m') /* Mident d g s b model L=val W=val other_params... */
+      if ((a == 'm') && valid_card(dp, 8, "invalid mosfet card")) /* Mident d g s b model L=val W=val other_params... */
 	{
 	  m_t *mp;
-	  if(!checkvalid(dp,8))error(d,NULL,"invalid mosfet card");
 	  mp=&(scktp->m[qtym]);
 	  cp=dp->card->next;
 
@@ -599,9 +609,8 @@ static subckt_t *new_subckt(deck_t **thedeckpp, subckt_t *parent, scanner_t *sca
 	    }
 	  qtym++;
 	}
-      if(a=='c')  /* Cident node0 node1 value */ 
+      if ((a == 'c') && valid_card(dp, 4, "invalid capacitor card"))  /* Cident node0 node1 value */ 
 	{
-	  if(!checkvalid(dp,4))error(d,NULL,"invalid capacitor card");
 
 	  payload.flag=PAYLOAD_null;
 	  payload.data.p=NULL;
@@ -614,9 +623,8 @@ static subckt_t *new_subckt(deck_t **thedeckpp, subckt_t *parent, scanner_t *sca
 	  qtyc++;
 	}
 
-      if (a == 'r')  /* Rident node0 node1 value */ 
+      if ((a == 'r') && valid_card(dp, 4, "invalid resistor card"))  /* Rident node0 node1 value */ 
 	{
-	  if (!checkvalid(dp,4))error(d,NULL,"invalid resistor card");
 
 	  payload.flag=PAYLOAD_null;
 	  payload.data.p=NULL;
@@ -633,9 +641,8 @@ static subckt_t *new_subckt(deck_t **thedeckpp, subckt_t *parent, scanner_t *sca
 
       /* To be done:  AC, pulse, and PWL sources */
 
-      if (a == 'v')  /* Vident node0 node1 value */ 
+      if ((a == 'v') && valid_card(dp, 4, "invalid voltage source card"))  /* Vident node0 node1 value */ 
 	{
-	  if (!checkvalid(dp,4))error(d,NULL,"invalid voltage source card");
 
 	  payload.flag=PAYLOAD_null;
 	  payload.data.p=NULL;
@@ -650,9 +657,8 @@ static subckt_t *new_subckt(deck_t **thedeckpp, subckt_t *parent, scanner_t *sca
 	  qtyv++;
 	}
 
-      if (a == 'i')  /* Iident node0 node1 value */ 
+      if ((a == 'i') && valid_card(dp, 4, "invalid current source card"))  /* Iident node0 node1 value */ 
 	{
-	  if (!checkvalid(dp,4))error(d,NULL,"invalid current source card");
 
 	  payload.flag=PAYLOAD_null;
 	  payload.data.p=NULL;
@@ -667,9 +673,8 @@ static subckt_t *new_subckt(deck_t **thedeckpp, subckt_t *parent, scanner_t *sca
 	  qtyi++;
 	}
 
-      if (a == 'l')  /* Lident node0 node1 value */ 
+      if ((a == 'l') && valid_card(dp, 4, "invalid inductor card"))  /* Lident node0 node1 value */ 
 	{
-	  if (!checkvalid(dp,4))error(d,NULL,"invalid inductor card");
 
 	  payload.flag=PAYLOAD_null;
 	  payload.data.p=NULL;
@@ -718,6 +723,14 @@ static subckt_t *new_subckt(deck_t **thedeckpp, subckt_t *parent, scanner_t *sca
     }
   if(dp!=NULL)
     *thedeckpp=dp; /*dp->next;*/ /* skip .end token if present */
+
+  /* The arrays were sized before any invalid cards were skipped */
+  scktp->nm = qtym;
+  scktp->nc = qtyc;
+  scktp->nr = qtyr;
+  scktp->nl = qtyl;
+  scktp->nv = qtyv;
+  scktp->ni = qtyi;
   
   return scktp;
 }

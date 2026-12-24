@@ -2553,7 +2553,7 @@ proc xcircuit::makemenus {window} {
    if {![catch {set XCOps(module,matgen)}]} {
       $m2 add command -label "Import Matlab PS" -command {xcircuit::promptimportmatlab}
    }
-   if {![catch {set XCIRCUIT_ASG}]} {
+   if {[info exists ::XCIRCUIT_ASG]} {
       $m2 add command -label "Import SPICE Deck" -command \
 	{xcircuit::promptimportspice}
    }

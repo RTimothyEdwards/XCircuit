@@ -5106,68 +5106,59 @@ void xc_write_local_route(areastruct, nets)
     XCWindowData *areastruct;
     nlist *nets;
 {
-    net *n;
     nlist *nl;
-    expn *ex;
-    trlist *trl;
-    crnlist *cl;
-    list *l, *ll;
-    float scale;
+    mlist *ml;
+    crnlist *cl, *ccl, *best;
+    corner *c;
+    int pass, v, nv, bv, routed = 0, total = 0;
+
+    /* Collect the segments between adjacent corners on each track */
 
     for (nl = nets; nl != NULL; nl = nl->next)
     {
-	n = nl->this;
-	if (n->expns != NULL)
+	if (list_length(nl->this->terms) < 2) continue;
+	total++;
+	for (cl = (crnlist *)nl->this->route; cl != NULL; cl = cl->next)
 	{
-	    ex = (expn *)n->expns->this;
-	    	    
-	    /* Print as much of each net as possible: */
-	    for (trl = ex->connections; trl != NULL; trl = trl->next)
+	    c = cl->this;
+	    for (pass = 0; pass < 2; pass++)
 	    {
-		/* If it has been routed, print it: */
-		if (printed_p(trl->this->ex->t->mod) == FALSE)
+		best = NULL;
+		v = (pass == 0) ? c->cy->sr->q1 : c->cx->sr->q1;
+		ccl = (pass == 0) ? c->cx->corners : c->cy->corners;
+		for (; ccl != NULL; ccl = ccl->next)
 		{
-		    scale = (float)(trl->this->ex->t->mod->x_size)
-				/ (float)(ICON_SIZE * ICON_SIZE / 2);
-		    xc_print_asg_module(areastruct, trl->this->ex->t->mod);
-		    mark_as_printed(trl->this->ex->t->mod);
+		    nv = (pass == 0) ? ccl->this->cy->sr->q1 : ccl->this->cx->sr->q1;
+		    if ((nv > v) && ((best == NULL) || (nv < bv)))
+		    {
+			best = ccl;
+			bv = nv;
+		    }
 		}
+		if (best != NULL)
+		    asg_add_segment(nl->this, c->cx->sr->q1, c->cy->sr->q1,
+				best->this->cx->sr->q1, best->this->cy->sr->q1);
 	    }
-	    /* Arrange the corners for this expansion in printing order: */
-	    l = xc_extract_corner_list(areastruct, n);	/* Locates and prints contacts */	
-	 
-	    for (ll = l; ll != NULL; ll = ll->next)
-	    {
-		int *x, *y;
-	        int num_points = 0;
-
-		for (cl = (crnlist *)ll->this; cl != NULL; cl = cl->next)
-	           num_points++;
-		x = (int *)malloc(num_points * sizeof(int));
-		y = (int *)malloc(num_points * sizeof(int));
-
-		num_points = 0;
-		for (cl = (crnlist *)ll->this; cl != NULL; cl = cl->next)
-		{
-	            /* x[num_points] = 15 * cl->this->cx->sr->q1 + X_SHIFT; */
-		    /* y[num_points] = 15 * cl->this->cy->sr->q1 + Y_SHIFT; */
-		    x[num_points] = cl->this->cx->sr->q1;
-		    y[num_points] = cl->this->cy->sr->q1;
-		    num_points++;
-		}
-			
-		asg_make_polygon(areastruct, num_points, x, y);			
-		free(x);
-		free(y);
-
-		ll->this = (int *)free_list(ll->this);
-	    }
-	    free_list(l);
-
-   	    calcbbox(areastruct->topinstance);
-  	    centerview(areastruct->topinstance);
 	}
+	asg_clean_wires(nl->this);
     }
+    asg_check_wires(nets);
+    asg_reroute();
+    asg_check_wires(nets);
+
+    for (ml = modules; ml != NULL; ml = ml->next)
+	asg_draw_module(areastruct, ml->this);
+
+    for (nl = nets; nl != NULL; nl = nl->next)
+    {
+	if (nl->this->wires == NULL) continue;
+	routed++;
+	asg_draw_wires(areastruct, nl->this);
+	asg_label_net(areastruct, nl->this);
+    }
+    fprintf(stderr, "%d of %d nets routed, others connected by name\n", routed, total);
+    calcbbox(areastruct->topinstance);
+    centerview(areastruct->topinstance);
 }
 
 /*-------------------------------------------------------------------------------------*/

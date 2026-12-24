@@ -6,6 +6,9 @@ EXTRA_DIST =
 
 INCLUDES = -I.. ${INC_SPECS}
 
+# This code is K&R C, which gcc 14 and newer reject by default
+AM_CFLAGS = -std=gnu89 -fcommon -fpermissive
+
 SUBDIRS =
 SUBLIB =
 
@@ -14,5 +17,5 @@ noinst_LIBRARIES = libasg.a
 
 libasg_a_SOURCES = \
    var.c list.c cstitch.c psfigs.c debug.c utility.c parse_support.c \
-   global_route.c local_route.c place.c terminals.c n2a.c asg.c asg_module.c
+   global_route.c local_route.c place.c terminals.c n2a.c asg.c asg_module.c stack.c reroute.c
 

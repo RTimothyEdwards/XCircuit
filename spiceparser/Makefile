@@ -275,7 +275,7 @@ PKG_CONFIG_LIBDIR =
 PKG_CONFIG_PATH = 
 PYTHON = 
 RANLIB = ranlib
-REVISION = 46
+REVISION = 47
 SET_MAKE = 
 SHDLIB_EXT = .so
 SHELL = /bin/sh
@@ -285,6 +285,9 @@ SPICE_EXEC = ngspice
 STARTUP_FILE = xcstartup.tcl
 STDLIBS = 
 STRIP = 
+# This code is K&R C, which gcc 14 and newer reject by default
+AM_CFLAGS = -std=gnu89 -fcommon -fpermissive
+
 SUBDIRS = 
 SUBLIB = 
 TCL_LIB_DIR = /usr/lib64 

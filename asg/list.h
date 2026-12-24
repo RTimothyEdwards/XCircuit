@@ -35,10 +35,16 @@
 #define FALSE 0
 #endif
 
+/* Abandon the import.  Never call exit(), which would end xcircuit */
+extern void asg_abort();
+
 /*---- --- for use with these definitions of TRUE and FALSE -------------- */
 #define NOT(x) (((x) == FALSE) ? TRUE : FALSE)
 
 #ifdef TCL_WRAPPER
+  #include <tk.h>
+  extern void *my_calloc(size_t nmemb, size_t memsize);
+  extern void tcl_printf(FILE *f, const char *fmt, ...);
   #define malloc Tcl_Alloc
   #define calloc(a,b) my_calloc(a, b)			/* see utility.c */
   #define free(a) Tcl_Free((char *)(a))
