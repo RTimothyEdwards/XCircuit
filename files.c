@@ -11,6 +11,7 @@
 #include <pwd.h>
 #endif
 #include <ctype.h>
+#include <errno.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -63,7 +64,7 @@ extern int ReadSpice(FILE *);
 extern Tcl_Interp *xcinterp;
 #endif
 
-extern char _STR2[250], _STR[150];
+extern char _STR2[STRSIZE], _STR[STRSIZE];
 extern Globaldata xobjs;
 extern XCWindowData *areawin;
 extern fontinfo *fonts;
@@ -916,6 +917,7 @@ Boolean xc_tilde_expand(char *filename, int nchars)
 	 strcpy(expanded, username);
          strcat(expanded, sptr);
 	 strncpy(filename, expanded, nchars);
+	 filename[nchars] = '\0';
          free(expanded);
       }
       return True;
@@ -958,14 +960,41 @@ Boolean xc_variable_expand(char *filename, int nchars)
 	 *sptr = tmpchar;
 	 strcat(expanded, sptr);
 	 strncpy(filename, expanded, nchars);
+	 filename[nchars] = '\0';
          free(expanded);
+	 return True;
       }
-      else
-         *sptr = tmpchar;
-      return True;
+
+      /* Unknown variable:  Leave the name as it is.  Callers repeat	*/
+      /* this routine for as long as it returns True.			*/
+
+      *sptr = tmpchar;
    }
    return False;
 } 
+
+/*--------------------------------------------------------------*/
+/* Put together a directory (the first "dlen" characters of	*/
+/* "dir") and a filename, with room left over for a suffix.	*/
+/* Returns a pointer to where the filename starts.  "path" has	*/
+/* a size of PATHSIZE, and "name" is shorter than STRSIZE.	*/
+/*--------------------------------------------------------------*/
+
+#define PATHSIZE (2 * STRSIZE + 16)
+
+static char *makepath(char *path, char *dir, int dlen, char *name)
+{
+   char *nptr = path;
+
+   if (dlen >= STRSIZE) dlen = 0;	/* Not a usable directory */
+   if (dlen > 0) {
+      strncpy(path, dir, dlen);
+      nptr += dlen;
+      if (*(nptr - 1) != '/') *nptr++ = '/';
+   }
+   strcpy(nptr, name);
+   return nptr;
+}
 
 /*--------------------------------------------------------------*/
 /* Attempt to find a file and open it.				*/
@@ -974,12 +1003,13 @@ Boolean xc_variable_expand(char *filename, int nchars)
 FILE *fileopen(char *filename, char *suffix, char *name_return, int nchars)
 {
    FILE *file = NULL;
-   char inname[250], expname[250], *sptr, *cptr, *iptr, *froot;
+   char inname[PATHSIZE], expname[STRSIZE], *sptr, *cptr, *iptr, *froot;
    int slen;
 
-   sscanf(filename, "%249s", expname);
-   xc_tilde_expand(expname, 249);
-   while (xc_variable_expand(expname, 249));
+   expname[0] = '\0';
+   sscanf(filename, "%1023s", expname);
+   xc_tilde_expand(expname, STRSIZE - 1);
+   while (xc_variable_expand(expname, STRSIZE - 1));
 
    sptr = xobjs.filesearchpath;
    while (1) {
@@ -988,13 +1018,10 @@ FILE *fileopen(char *filename, char *suffix, char *name_return, int nchars)
 	 iptr = inname;
       }
       else {
-	 strcpy(inname, sptr);
 	 cptr = strchr(sptr, ':');
 	 slen = (cptr == NULL) ? strlen(sptr) : (int)(cptr - sptr);
+	 iptr = makepath(inname, sptr, slen, expname);
 	 sptr += (slen + ((cptr == NULL) ? 0 : 1));
-	 iptr = inname + slen;
-	 if (*(iptr - 1) != '/') strcpy(iptr++, "/");
-	 strcpy(iptr, expname);
       }
 
       /* Attempt to open the filename with a suffix */
@@ -1003,8 +1030,8 @@ FILE *fileopen(char *filename, char *suffix, char *name_return, int nchars)
       if (strrchr(froot, '.') == NULL) {
          if (suffix) {
 	    if (suffix[0] != '.')
-	       strncat(inname, ".", 249);
-            strncat(inname, suffix, 249);
+	       strcat(inname, ".");
+            strncat(inname, suffix, 8);
 	 }
          file = fopen(inname, "r");
       }
@@ -1021,7 +1048,10 @@ FILE *fileopen(char *filename, char *suffix, char *name_return, int nchars)
       else if (*sptr == '\0') break;
    } 
 
-   if (name_return) strncpy(name_return, inname, nchars);
+   if (name_return) {
+      strncpy(name_return, inname, nchars);
+      name_return[nchars] = '\0';
+   }
    return file;
 }
 
@@ -1031,7 +1061,7 @@ Boolean nextfilename()	/* extract next filename from _STR2 into _STR */
 {
    char *cptr, *slptr;
 
-   sprintf(_STR, "%.149s", _STR2);
+   strcpy(_STR, _STR2);
    if ((cptr = strrchr(_STR2, ',')) != NULL) {
       slptr = strrchr(_STR, '/');
       if (slptr == NULL || ((slptr - _STR) > (cptr - _STR2))) slptr = _STR - 1;
@@ -1219,13 +1249,14 @@ void cleanupaliases(short mode)
 FILE *libopen(char *libname, short mode, char *name_return, int nchars)
 {
    FILE *file = NULL;
-   char inname[150], expname[150], *sptr, *cptr, *iptr;
+   char inname[PATHSIZE], expname[STRSIZE], *sptr, *cptr, *iptr;
    int slen;
    char *suffix = (mode == FONTENCODING) ? ".xfe" : ".lps";
 
-   sscanf(libname, "%149s", expname);
-   xc_tilde_expand(expname, 149);
-   while(xc_variable_expand(expname, 149));
+   expname[0] = '\0';
+   sscanf(libname, "%1023s", expname);
+   xc_tilde_expand(expname, STRSIZE - 1);
+   while(xc_variable_expand(expname, STRSIZE - 1));
 
    sptr = xobjs.libsearchpath;
    while (1) {
@@ -1235,19 +1266,16 @@ FILE *libopen(char *libname, short mode, char *name_return, int nchars)
 	 iptr = inname;
       }
       else {
-	 strcpy(inname, sptr);
 	 cptr = strchr(sptr, ':');
 	 slen = (cptr == NULL) ? strlen(sptr) : (int)(cptr - sptr);
+	 iptr = makepath(inname, sptr, slen, expname);
 	 sptr += (slen + ((cptr == NULL) ? 0 : 1));
-	 iptr = inname + slen;
-	 if (*(iptr - 1) != '/') strcpy(iptr++, "/");
-	 strcpy(iptr, expname);
       }
 
       /* Try to open the filename with a suffix if it doesn't have one */
 
       if (strrchr(iptr, '.') == NULL) {
-	 strncat(inname, suffix, 149);
+	 strcat(inname, suffix);
          file = fopen(inname, "r");
       }
 
@@ -1272,10 +1300,10 @@ FILE *libopen(char *libname, short mode, char *name_return, int nchars)
       char *tmp_s = getenv((const char *)"XCIRCUIT_LIB_DIR");
 
       if (tmp_s != NULL) {
-	 sprintf(inname, "%s/%s", tmp_s, expname);
+	 snprintf(inname, sizeof(inname), "%s/%s", tmp_s, expname);
       	 file = fopen(inname, "r");
       	 if (file == NULL) {
-	    sprintf(inname, "%s/%s%s", tmp_s, expname, suffix);
+	    snprintf(inname, sizeof(inname), "%s/%s%s", tmp_s, expname, suffix);
 	    file = fopen(inname, "r");
 	 }
       }
@@ -1283,16 +1311,19 @@ FILE *libopen(char *libname, short mode, char *name_return, int nchars)
       /* last resort:  hard-coded directory BUILTINS_DIR */
 
       if (file == NULL) {
-	 sprintf(inname, "%s/%s", BUILTINS_DIR, expname);
+	 snprintf(inname, sizeof(inname), "%s/%s", BUILTINS_DIR, expname);
       	 file = fopen(inname, "r");
       	 if (file == NULL) {
-	    sprintf(inname, "%s/%s%s", BUILTINS_DIR, expname, suffix);
+	    snprintf(inname, sizeof(inname), "%s/%s%s", BUILTINS_DIR, expname, suffix);
 	    file = fopen(inname, "r");
 	 }
       }
    }
    
-   if (name_return) strncpy(name_return, inname, nchars);
+   if (name_return) {
+      strncpy(name_return, inname, nchars);
+      name_return[nchars] = '\0';
+   }
    return file;
 }
 
@@ -1368,14 +1399,14 @@ void importfromlibrary(short mode, char *libname, char *objname)
 {
    FILE *ps;
    char temp[150], keyword[100];
-   char inname[150], *tptr;
+   char inname[STRSIZE], *tptr;
    objectptr *newobject;
    objlistptr redef;
    char saveversion[20];
    Boolean dependencies = False;
    TechPtr nsptr = NULL;
    
-   ps = libopen(libname, mode, inname, 149);
+   ps = libopen(libname, mode, inname, STRSIZE - 1);
    if (ps == NULL) {
       Fprintf(stderr, "Cannot open library %s for import.\n", libname);
       return;
@@ -1734,17 +1765,17 @@ Boolean loadlibrary(short mode)
 {
    FILE *ps;
    objinstptr saveinst;
-   char temp[150], keyword[30], percentc, inname[150];
+   char temp[150], keyword[30], percentc, inname[STRSIZE];
    TechPtr nsptr = NULL;
 
-   ps = libopen(_STR, mode, inname, 149);
+   ps = libopen(_STR, mode, inname, STRSIZE - 1);
 
    if ((ps == NULL) && (mode == FONTLIB)) {
       /* We automatically try looking in all the usual places plus a	*/
       /* subdirectory named "fonts".					*/
 
-      sprintf(temp, "fonts/%s", _STR);
-      ps = libopen(temp, mode, inname, 149);
+      snprintf(inname, STRSIZE, "fonts/%.1000s", _STR);
+      ps = libopen(inname, mode, inname, STRSIZE - 1);
    }
    if (ps == NULL) {
       Wprintf("Library not found.");
@@ -1867,9 +1898,15 @@ void startloadfile(int libnum)
 {
    int savemode;
    short firstpage = areawin->page;
+   char filelist[STRSIZE];
 
    while (nextfilename()) {
+
+      /* Loading a file may overwrite _STR2, so keep the list of files */
+
+      strcpy(filelist, _STR2);
       loadfile(0, libnum);
+      strcpy(_STR2, filelist);
 
       /* find next undefined page */
 
@@ -1877,8 +1914,11 @@ void startloadfile(int libnum)
 	   xobjs.pagelist[areawin->page]->pageinst != NULL) areawin->page++;
       changepage(areawin->page);
    }
-   loadfile(0, libnum);
 
+   /* The list of files from the command line starts with an empty name, */
+   /* which leaves an empty page after the last one loaded.		 */
+
+   if (_STR[0] != '\0') loadfile(0, libnum);
 
    /* Prevent page change from being registered as an undoable action */
    savemode = eventmode;
@@ -1907,7 +1947,13 @@ void normalloadfile()
 
 void importfile()
 {
-   while (nextfilename()) loadfile(1, -1);
+   char filelist[STRSIZE];
+
+   while (nextfilename()) {
+      strcpy(filelist, _STR2);
+      loadfile(1, -1);
+      strcpy(_STR2, filelist);
+   }
    loadfile(1, -1);
 }
 
@@ -1918,7 +1964,7 @@ void importfile()
 #ifdef HAVE_CAIRO
 void importgraphic(void)
 {
-   char inname[250];
+   char inname[STRSIZE];
    FILE *spcfile;
 
    if (eventmode == CATALOG_MODE) {
@@ -1927,8 +1973,9 @@ void importgraphic(void)
    }
 
    if (!nextfilename()) {
-      xc_tilde_expand(_STR, 149);
-      sscanf(_STR, "%149s", inname);
+      xc_tilde_expand(_STR, STRSIZE - 1);
+      inname[0] = '\0';
+      sscanf(_STR, "%1023s", inname);
       if (!new_graphic(NULL, inname, 0, 0)) {
          Wprintf("Error:  Graphic file not found.");
 	 return;
@@ -1964,33 +2011,56 @@ void skiptocomment(char *temp, int length, FILE *ps)
 
 #ifdef ASG
 
-void importspice()
+/* The filename may have any length, unlike those which are passed in	*/
+/* _STR and _STR2.							*/
+
+Boolean importspicefile(char *filename)
 {
-   char inname[250];
+   char *inname;
+   int nchars;
    FILE *spcfile;
 
    if (eventmode == CATALOG_MODE) {
       Wprintf("Cannot import a netlist while in the library window.");
-      return;
+      return False;
    }
 
-   if (!nextfilename()) {
-      xc_tilde_expand(_STR, 149);
-      sscanf(_STR, "%149s", inname);
-      spcfile = fopen(inname, "r");
-      if (spcfile != NULL) {
-         ReadSpice(spcfile);
-         fclose(spcfile);
-      }
-      else {
-         Wprintf("Error:  Spice file not found.");
-	 return;
-      }
-   }
-   else {
+   /* Remove space around the name, and leave room to expand it */
+
+   while (isspace(*filename)) filename++;
+   nchars = strlen(filename) + 1024;
+   inname = (char *)malloc(nchars + 1);
+   strcpy(inname, filename);
+   inname[nchars] = '\0';
+   while ((*inname != '\0') && isspace(inname[strlen(inname) - 1]))
+      inname[strlen(inname) - 1] = '\0';
+
+   if (*inname == '\0') {
       Wprintf("Error:  No spice file to read.");
-      return;
+      free(inname);
+      return False;
    }
+   xc_tilde_expand(inname, nchars);
+   while (xc_variable_expand(inname, nchars));
+
+   spcfile = fopen(inname, "r");
+   if (spcfile == NULL) {
+      Fprintf(stderr, "Cannot open \"%s\":  %s\n", inname, strerror(errno));
+      Wprintf("Error:  Spice file not found.");
+      free(inname);
+      return False;
+   }
+   ReadSpice(spcfile);
+   fclose(spcfile);
+   free(inname);
+   return True;
+}
+
+/* Get the filename from the popup prompt */
+
+void importspice()
+{
+   importspicefile(_STR2);
 }
 
 #endif
@@ -2020,11 +2090,53 @@ typedef struct _connects {
    connectptr next;
 } connects;
 
+/* Get the name from a line such as "% name is_symbol".  The name may	*/
+/* contain spaces.  "result" has room for 100 characters.		*/
+
+static void getlinkname(char *line, char *keyword, char *result)
+{
+   char *sptr = line, *eptr = strstr(line, keyword);
+   int len;
+
+   while ((*sptr == '%') || isspace(*sptr)) sptr++;
+   while ((eptr > sptr) && isspace(*(eptr - 1))) eptr--;
+   len = (eptr > sptr) ? (int)(eptr - sptr) : 0;
+   if (len > 99) len = 99;
+   strncpy(result, sptr, len);
+   result[len] = '\0';
+}
+
+/* Find the primary schematic for the secondary schematic on page	*/
+/* "spage".  A page with the same name may have been loaded already, so	*/
+/* prefer one which is marked in "loaded".  Don't return a page which is */
+/* itself a secondary schematic.					*/
+
+static objectptr findprimary(char *name, short spage, connectptr connlist,
+	char *loaded)
+{
+   objectptr pageobj, best = NULL;
+   connectptr conn;
+   int i;
+
+   for (i = 0; i < xobjs.pages; i++) {
+      if ((i == spage) || (xobjs.pagelist[i]->pageinst == NULL)) continue;
+      pageobj = xobjs.pagelist[i]->pageinst->thisobject;
+      if ((pageobj->schemtype != PRIMARY) || strcmp(name, pageobj->name)) continue;
+      for (conn = connlist; conn != NULL; conn = conn->next)
+	 if (conn->page == i) break;
+      if (conn != NULL) continue;
+      if (loaded[i]) return pageobj;
+      if (best == NULL) best = pageobj;
+   }
+   return best;
+}
+
 Boolean loadfile(short mode, int libnum)
 {
    FILE *ps;
-   char inname[150], temp[150], keyword[30], percentc, *pdchar;
-   char teststr[50], teststr2[20], pagestr[100];
+   char inname[STRSIZE], temp[STRSIZE], keyword[30], percentc, *pdchar;
+   char teststr[50], teststr2[20], pagestr[100], linkname[100];
+   char loaded[256];		/* Pages loaded from this file */
    short offx, offy, multipage, page, temppmode = 0;
    float tmpfl;
    XPoint pagesize;
@@ -2040,7 +2152,7 @@ Boolean loadfile(short mode, int libnum)
    }
 
    /* Do tilde/variable expansions on filename and open */
-   ps = fileopen(_STR, "ps", inname, 149);
+   ps = fileopen(_STR, "ps", inname, STRSIZE - 1);
 
    /* Could possibly be a library file?				*/
    /* (Note---loadfile() has no problems loading libraries	*/
@@ -2110,9 +2222,9 @@ Boolean loadfile(short mode, int libnum)
          /* for the object name, but the full path for the filename.	*/
 
          if ((pdchar = strrchr(_STR, '/')) != NULL)
-            sprintf(topobject->name, "%s", pdchar + 1);
+            sprintf(topobject->name, "%.79s", pdchar + 1);
          else
-	    sprintf(topobject->name, "%s", _STR);
+	    sprintf(topobject->name, "%.79s", _STR);
 
          renamepage(areawin->page);
          printname(topobject);
@@ -2130,7 +2242,7 @@ Boolean loadfile(short mode, int libnum)
    pagesize.y = 792;
 
    for(;;) {
-      if (fgets(temp, 149, ps) == NULL) {
+      if (fgets(temp, STRSIZE - 1, ps) == NULL) {
 	 Wprintf("Error: EOF in or before prolog.");
 	 return False;
       }
@@ -2181,6 +2293,7 @@ Boolean loadfile(short mode, int libnum)
    if (!strcmp(pdchar, "XCircuit"))
       skiptocomment(temp, 149, ps);
 
+   memset(loaded, 0, sizeof(loaded));
    for (page = 0; page < multipage; page++) {
       sprintf(pagestr, "%d", page + 1);
 
@@ -2284,20 +2397,20 @@ Boolean loadfile(short mode, int libnum)
 	    topobject->hidden = True;
 
 	 else if (strstr(temp, "is_symbol") != NULL) {
-	    sscanf(temp, "%*c %49s", teststr);
-	    checkschem(topobject, teststr);
+	    getlinkname(temp, "is_symbol", linkname);
+	    checkschem(topobject, linkname);
 	 }
          else if (strstr(temp, "is_primary") != NULL) {
 	   /* objectptr master; (jdk) */
 	    connects *newconn;
 
 	    /* Save information about master schematic and link at end of load */
-	    sscanf(temp, "%*c %49s", teststr);
+	    getlinkname(temp, "is_primary", linkname);
 	    newconn = (connects *)malloc(sizeof(connects));
 	    newconn->next = connlist;
 	    connlist = newconn;
 	    newconn->page = areawin->page;
-	    newconn->master = strdup(teststr);
+	    newconn->master = strdup(linkname);
          }  
 
 	 else if (strstr(temp, "gridspace"))
@@ -2448,6 +2561,9 @@ Boolean loadfile(short mode, int libnum)
          renamepage(areawin->page);
       }
 
+      if ((areawin->page >= 0) && (areawin->page < (int)sizeof(loaded)))
+	 loaded[areawin->page] = TRUE;
+
       /* set object position to fit to window separately for each page */
       calcbbox(areawin->topinstance);
       centerview(areawin->topinstance);
@@ -2466,7 +2582,8 @@ Boolean loadfile(short mode, int libnum)
    /* Connect master->slave schematics */
    while (connlist != NULL) {
       connects *thisconn = connlist;
-      objectptr master = NameToPageObject(thisconn->master, NULL, NULL);
+      objectptr master = findprimary(thisconn->master, thisconn->page,
+		connlist, loaded);
       if (master) {
 	 xobjs.pagelist[thisconn->page]->pageinst->thisobject->symschem = master;
 	 xobjs.pagelist[thisconn->page]->pageinst->thisobject->schemtype = SECONDARY;
@@ -5168,8 +5285,8 @@ void savelibpopup(xcWidget button, char *technology, caddr_t nulldata)
 
 void savelibrary(xcWidget w, char *technology)
 {
-   char outname[250];
-   sscanf(_STR2, "%249s", outname);
+   char outname[STRSIZE];
+   sscanf(_STR2, "%1023s", outname);
    savetechnology(technology, outname);
 }
 
@@ -5180,7 +5297,7 @@ void savelibrary(xcWidget w, char *technology)
 void savetechnology(char *technology, char *outname)
 {
    FILE *ps;
-   char *outptr, *validname, outfile[150];
+   char *outptr, *validname, outfile[STRSIZE + 8];
    objectptr *wroteobjs, libobjptr, *optr, depobj;
    genericptr *gptr;
    liblistptr spec;
@@ -5207,11 +5324,11 @@ void savetechnology(char *technology, char *outname)
       outptr = outname;
    else
       outptr++;
-   strcpy(outfile, outname);
+   snprintf(outfile, STRSIZE, "%s", outname);
    if (strchr(outptr, '.') == NULL) strcat(outfile, ".lps");
 
-   xc_tilde_expand(outfile, 149);
-   while(xc_variable_expand(outfile, 149));
+   xc_tilde_expand(outfile, STRSIZE - 1);
+   while(xc_variable_expand(outfile, STRSIZE - 1));
 
    if (nsptr != NULL && nsptr->filename != NULL) {
       // To be pedantic, we should probably check that the inodes of the
@@ -5583,7 +5700,7 @@ void output_graphic_data(FILE *ps, short *glist)
 void savefile(short mode) 
 {
    FILE *ps, *pro, *enc;
-   char outname[150], temp[150], prologue[150], *fname, *fptr, ascbuf[6];
+   char outname[STRSIZE + 8], temp[150], prologue[STRSIZE], *fname, *fptr, ascbuf[6];
    /* u_char decodebuf[6]; (jdk */
    short written, fontsused[256], i, page, curpage, multipage;
    short savepage, stcount, *pagelist, *glist;
@@ -5596,12 +5713,12 @@ void savefile(short mode)
    if (mode != ALL_PAGES) {
       /* doubly-protected file write: protect against errors during file write */
       fname = xobjs.pagelist[areawin->page]->filename;
-      sprintf(outname, "%s~", fname);
+      snprintf(outname, sizeof(outname), "%s~", fname);
       rename(fname, outname);
    }
    else {
       /* doubly-protected backup: protect against errors during file write */
-      sprintf(outname, "%sB", xobjs.tempfile);
+      snprintf(outname, sizeof(outname), "%sB", xobjs.tempfile);
       rename(xobjs.tempfile, outname);
       fname = xobjs.tempfile;
    }
@@ -5612,11 +5729,11 @@ void savefile(short mode)
       fptr = fname;
 
    if ((mode != ALL_PAGES) && (strchr(fptr, '.') == NULL))
-      sprintf(outname, "%s.ps", fname);
-   else sprintf(outname, "%s", fname);
+      snprintf(outname, sizeof(outname), "%s.ps", fname);
+   else snprintf(outname, sizeof(outname), "%s", fname);
 
-   xc_tilde_expand(outname, 149);
-   while(xc_variable_expand(outname, 149));
+   xc_tilde_expand(outname, STRSIZE - 1);
+   while(xc_variable_expand(outname, STRSIZE - 1));
 
    ps = fopen(outname, "wb");
    if (ps == NULL) {
@@ -5733,17 +5850,17 @@ void savefile(short mode)
 
    tmp_s = getenv((const char *)"XCIRCUIT_LIB_DIR");
    if (tmp_s != NULL) {
-      sprintf(prologue, "%s/%s", tmp_s, PROLOGUE_FILE);
+      snprintf(prologue, sizeof(prologue), "%s/%s", tmp_s, PROLOGUE_FILE);
       pro = fopen(prologue, "r");
    }
    else
       pro = NULL;
 
    if (pro == NULL) {
-      sprintf(prologue, "%s/%s", PROLOGUE_DIR, PROLOGUE_FILE);
+      snprintf(prologue, sizeof(prologue), "%s/%s", PROLOGUE_DIR, PROLOGUE_FILE);
       pro = fopen(prologue, "r");
       if (pro == NULL) {
-         sprintf(prologue, "%s", PROLOGUE_FILE);
+         snprintf(prologue, sizeof(prologue), "%s", PROLOGUE_FILE);
          pro = fopen(prologue, "r");
          if (pro == NULL) {
             Wprintf("Can't open prolog.");
@@ -5769,10 +5886,10 @@ void savefile(short mode)
    for (findex = 0; findex < fontcount; findex++) {
       if ((fontsused[findex] & 0xf80) == 0x400) {
 	 /* Cyrillic (ISO8859-5) */
-	 sprintf(prologue, "%s/%s", PROLOGUE_DIR, CYRILLIC_ENC_FILE);
+	 snprintf(prologue, sizeof(prologue), "%s/%s", PROLOGUE_DIR, CYRILLIC_ENC_FILE);
 	 pro = fopen(prologue, "r");
          if (pro == NULL) {
-            sprintf(prologue, "%s", CYRILLIC_ENC_FILE);
+            snprintf(prologue, sizeof(prologue), "%s", CYRILLIC_ENC_FILE);
             pro = fopen(prologue, "r");
             if (pro == NULL) {
                Wprintf("Warning:  Missing font encoding vectors.");
@@ -5789,10 +5906,10 @@ void savefile(short mode)
       }
       else if ((fontsused[findex] & 0xf80) == 0x180) {
 	 /* Eastern European (ISOLatin2) */
-	 sprintf(prologue, "%s/%s", PROLOGUE_DIR, ISOLATIN2_ENC_FILE);
+	 snprintf(prologue, sizeof(prologue), "%s/%s", PROLOGUE_DIR, ISOLATIN2_ENC_FILE);
 	 pro = fopen(prologue, "r");
          if (pro == NULL) {
-            sprintf(prologue, "%s", ISOLATIN2_ENC_FILE);
+            snprintf(prologue, sizeof(prologue), "%s", ISOLATIN2_ENC_FILE);
             pro = fopen(prologue, "r");
             if (pro == NULL) {
                Wprintf("Warning:  Missing font encoding vectors.");
@@ -5809,10 +5926,10 @@ void savefile(short mode)
       }
       else if ((fontsused[findex] & 0xf80) == 0x300) {
 	 /* Turkish (ISOLatin5) */
-	 sprintf(prologue, "%s/%s", PROLOGUE_DIR, ISOLATIN5_ENC_FILE);
+	 snprintf(prologue, sizeof(prologue), "%s/%s", PROLOGUE_DIR, ISOLATIN5_ENC_FILE);
 	 pro = fopen(prologue, "r");
          if (pro == NULL) {
-            sprintf(prologue, "%s", ISOLATIN5_ENC_FILE);
+            snprintf(prologue, sizeof(prologue), "%s", ISOLATIN5_ENC_FILE);
             pro = fopen(prologue, "r");
             if (pro == NULL) {
                Wprintf("Warning:  Missing font encoding vectors.");
@@ -6029,12 +6146,12 @@ void savefile(short mode)
 
    if (mode == ALL_PAGES) {
       /* Remove the temporary redundant backup */
-      sprintf(outname, "%sB", xobjs.tempfile);
+      snprintf(outname, sizeof(outname), "%sB", xobjs.tempfile);
       unlink(outname);
    }
    else if (!xobjs.retain_backup) {
       /* Remove the backup file */
-      sprintf(outname, "%s~", fname);
+      snprintf(outname, sizeof(outname), "%s~", fname);
       unlink(outname);
    }
 
@@ -7027,6 +7144,19 @@ void printobjects(FILE *ps, objectptr localdata, objectptr **wrotelist,
 }
 
 /*--------------------------------------------------------------*/
+/* Print a page name without spaces, which are not allowed in	*/
+/* the "%%Page:" line.						*/
+/*--------------------------------------------------------------*/
+
+static void printpagename(FILE *ps, char *name)
+{
+   char *sptr;
+
+   for (sptr = name; *sptr != '\0'; sptr++)
+      fputc(isspace(*sptr) ? '_' : *sptr, ps);
+}
+
+/*--------------------------------------------------------------*/
 /* Print a page header followed by everything in the page.	*/
 /* this routine assumes that all objects used by the page have	*/
 /* already been handled and written to the output.		*/
@@ -7115,7 +7245,13 @@ void printpageobject(FILE *ps, objectptr localdata, short page, short mpage)
    /* as "Page n" or "Page_n", just do the normal page numbering.  Otherwise,	*/
    /* write out the page label explicitly.					*/
 
-   if ((rootptr == NULL) || (!strcmp(rootptr, localdata->name))
+   if (has_secondary(localdata)) {
+      /* The name is always needed to link to this page */
+      fprintf(ps, "%%%%Page: ");
+      printpagename(ps, localdata->name);
+      fprintf(ps, " %d\n", page);
+   }
+   else if ((rootptr == NULL) || (!strcmp(rootptr, localdata->name))
 		|| (strchr(localdata->name, ' ') != NULL)
 		|| (strstr(localdata->name, "Page_") != NULL))
       fprintf (ps, "%%%%Page: %d %d\n", page, page);
@@ -7154,8 +7290,11 @@ void printpageobject(FILE *ps, objectptr localdata, short page, short mpage)
    if (localdata->symschem != NULL) {
       if (is_page(localdata->symschem) == -1)
          fprintf(ps, "%% %s is_symbol\n", localdata->symschem->name);
-      else if (localdata->schemtype == SECONDARY)
-         fprintf(ps, "%% %s is_primary\n", localdata->symschem->name);
+      else if (localdata->schemtype == SECONDARY) {
+	 fprintf(ps, "%% ");
+	 printpagename(ps, localdata->symschem->name);
+	 fprintf(ps, " is_primary\n");
+      }
       else
 	 Wprintf("Something is wrong. . . schematic \"%s\" is connected to"
 			" schematic \"%s\" but is not declared secondary.\n",

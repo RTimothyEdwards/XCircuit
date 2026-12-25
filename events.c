@@ -63,7 +63,7 @@ extern colorindex *colorlist;
 extern short popups;
 extern int pressmode;
 extern xcWidget message2, top;
-extern char  _STR[150], _STR2[250];
+extern char  _STR[STRSIZE], _STR2[STRSIZE];
 extern short beeper;
 extern double saveratio;
 extern u_char texttype;
@@ -494,6 +494,10 @@ void resetbutton(xcWidget button, pointertype pageno, caddr_t calldata)
    
    if (pageobj->symschem != NULL) {
       Wprintf("Schematic association to object %s", pageobj->symschem->name);
+      return;
+   }
+   if (has_secondary(pageobj)) {
+      Wprintf("Page has secondary schematics which must be disconnected first.");
       return;
    }
 
@@ -6401,8 +6405,9 @@ void resizearea(xcWidget w, caddr_t clientdata, caddr_t calldata)
    Arg	wargs[2];
 #endif
    XEvent discard;
-   int savewidth, saveheight;
+   int savewidth, saveheight, i;
    XCWindowData *thiswin;
+   objinstptr tinst;
 #ifndef HAVE_CAIRO
    XGCValues values;
 #endif /* !HAVE_CAIRO */
@@ -6478,6 +6483,19 @@ void resizearea(xcWidget w, caddr_t clientdata, caddr_t calldata)
 	 /* Re-compose the directores to match the new dimensions */
 	 composelib(LIBLIB);
 	 composelib(PAGELIB);
+
+	 /* Rescale all of the other pages and libraries */
+	 for (i = 0; i < xobjs.pages; i++) {
+	    if (xobjs.pagelist[i] == NULL) continue;
+	    tinst = xobjs.pagelist[i]->pageinst;
+	    if (tinst != NULL && tinst != areawin->topinstance)
+	       rescaleview(tinst, savewidth, saveheight);
+	 }
+	 for (i = 0; i < xobjs.numlibs; i++) {
+	    tinst = xobjs.libtop[i + LIBRARY];
+	    if (tinst != NULL && tinst != areawin->topinstance)
+	       rescaleview(tinst, savewidth, saveheight);
+	 }
 
          /* Re-center image in resized window */
          zoomview(NULL, NULL, NULL);

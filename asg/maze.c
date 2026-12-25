@@ -1,32 +1,30 @@
 /*----------------------------------------------------------------------*/
-/* reroute.c --- Repair and shorten the wires made by the local router	*/
+/* maze.c --- Routing							*/
 /*									*/
-/* The local router knows nothing about supply pins and pins connected	*/
-/* by name, and sometimes gives two nets the same track.  Such nets	*/
-/* lose their wires in asg_check_wires().  Here, those nets are routed	*/
-/* again with a maze search over the drawing grid, which sees all of	*/
-/* the modules, pins, and wires.  Nets which do have wires are also	*/
-/* tried again, and get the new route if it is a better one.		*/
+/* Nets are routed one at a time with a maze search over the drawing	*/
+/* grid, which sees all of the parts, pins, and wires, and prefers	*/
+/* short routes with few bends and crossings.  After all of the nets	*/
+/* have been routed, each is tried again, and gets the new route if it	*/
+/* is a better one.							*/
+/*									*/
+/* SPDX-License-Identifier: Apache-2.0					*/
 /*----------------------------------------------------------------------*/
 
 #ifdef ASG
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#include "externs.h"
+#include "asg.h"
 
 #define MAZE_MARGIN	24	/* Space for wires around the drawing */
 #define MAZE_PASSES	4
 #define MAX_PAIRS	30	/* Most nets for which to try all pairs */
+#define MAX_WORK	50000000 /* Limit on the effort to rearrange nets */
 
 /* Costs, in units of wire length */
 
 #define COST_STEP	1
 #define COST_BEND	10
 #define COST_CROSS	8
-#define COST_BOX	2	/* Next to a module */
+#define COST_BOX	2	/* Next to a part */
 #define COST_NEAR	3	/* Next to the parallel wire of another net */
 
 /* What is at a grid point */
@@ -35,7 +33,7 @@
 #define AT_HORZ		2	/* Horizontal wire of another net */
 #define AT_VERT		4	/* Vertical wire of another net */
 #define AT_NODE		8	/* Corner, junction, or end of such a wire */
-#define AT_EDGE		16	/* Next to a module */
+#define AT_EDGE		16	/* Next to a part */
 #define AT_TREE		32	/* This net */
 #define AT_GOAL		64	/* Terminal of this net, still to be reached */
 
@@ -59,6 +57,14 @@ static unsigned char *grid;		/* Everything, for the current net */
 static int *best;			/* Cost of each state */
 static int *from;			/* Previous state */
 static bucket ring[NBUCKETS];
+
+static int *stamp;			/* Search in which best[] was set */
+static int searches;			/* Number of the current search */
+static int *tree;			/* Points of the tree */
+static int ntree, maxtree;
+static int goalx1, goalx2, goaly1, goaly2;	/* Box around the goals */
+static int nnets;
+static double work;			/* Total number of states visited */
 
 #define POINT(x, y)	(((y) - gy) * gw + (x) - gx)
 #define INSIDE(x, y)	(((x) >= gx) && ((y) >= gy) && ((x) < gx + gw) && ((y) < gy + gh))
@@ -105,21 +111,21 @@ static int node_type(asg_wires *w, int x, int y, int *horz, int *vert)
 }
 
 /*----------------------------------------------------------------------*/
-/* Mark the modules and their immediate surroundings			*/
+/* Mark the parts and their immediate surroundings			*/
 /*----------------------------------------------------------------------*/
 
 static void mark_modules(void)
 {
-    mlist *ml;
-    module *m;
+    asg_part *ml;
+    asg_part *m;
     int x, y;
 
-    for (ml = modules; ml != NULL; ml = ml->next) {
-	m = ml->this;
-	for (y = m->y_pos - 1; y <= m->y_pos + m->y_size + 1; y++)
-	    for (x = m->x_pos - 1; x <= m->x_pos + m->x_size + 1; x++)
-		mark(box, x, y, ((x < m->x_pos) || (y < m->y_pos) ||
-			(x > m->x_pos + m->x_size) || (y > m->y_pos + m->y_size)) ?
+    for (ml = asg_parts; ml != NULL; ml = ml->next) {
+	m = ml;
+	for (y = m->y - 1; y <= m->y + m->h + 1; y++)
+	    for (x = m->x - 1; x <= m->x + m->w + 1; x++)
+		mark(box, x, y, ((x < m->x) || (y < m->y) ||
+			(x > m->x + m->w) || (y > m->y + m->h)) ?
 			AT_EDGE : AT_BOX);
     }
     for (x = 0; x < gw; x++) box[x] = box[(gh - 1) * gw + x] = AT_BOX;
@@ -131,35 +137,35 @@ static void mark_modules(void)
 /* and the point beyond it are kept clear for its symbol or label.	*/
 /*----------------------------------------------------------------------*/
 
-static void mark_others(net *n)
+static void mark_others(asg_net *n)
 {
-    nlist *nl;
-    mlist *ml;
-    tlist *tl;
-    term *t;
+    asg_net *nl;
+    asg_part *ml;
+    asg_pin *tl;
+    asg_pin *t;
     asg_wires *w;
     asg_seg *s;
     int i, x, y, dx, dy, horz, vert;
 
     memcpy(grid, box, gw * gh);
 
-    for (ml = modules; ml != NULL; ml = ml->next)
-	for (tl = ml->this->terms; tl != NULL; tl = tl->next) {
-	    t = tl->this;
-	    if (t->nt == n) continue;
-	    x = t->x_pos + t->mod->x_pos;
-	    y = t->y_pos + t->mod->y_pos;
+    for (ml = asg_parts; ml != NULL; ml = ml->next)
+	for (tl = ml->pins; tl != NULL; tl = tl->next) {
+	    t = tl;
+	    if (t->net == n) continue;
+	    x = t->x + t->part->x;
+	    y = t->y + t->part->y;
 	    mark(grid, x, y, AT_BOX);
-	    if ((t->nt != NULL) && (t->nt->wires != NULL)) continue;
-	    dx = (t->side == LEFT) ? 1 : (t->side == RIGHT) ? -1 : 0;
-	    dy = (dx != 0) ? 0 : (t->side == UP) ? -1 : 1;
+	    if ((t->net != NULL) && (t->net->wires != NULL)) continue;
+	    dx = (t->side == SIDE_LEFT) ? 1 : (t->side == SIDE_RIGHT) ? -1 : 0;
+	    dy = (dx != 0) ? 0 : (t->side == SIDE_UP) ? -1 : 1;
 	    mark(grid, x + dx, y + dy, AT_BOX);
 	    mark(grid, x - dx, y - dy, AT_BOX);
 	}
 
-    for (nl = nets; nl != NULL; nl = nl->next) {
-	w = nl->this->wires;
-	if ((nl->this == n) || (w == NULL)) continue;
+    for (nl = asg_nets; nl != NULL; nl = nl->next) {
+	w = nl->wires;
+	if ((nl == n) || (w == NULL)) continue;
 	for (i = 0; i < w->nseg; i++) {
 	    s = w->seg + i;
 	    for (x = s->x1; x <= s->x2; x++)
@@ -195,7 +201,7 @@ static int step_cost(int p, int vertical)
 /* Cost of the wires a net has now, on the same terms as the search	*/
 /*----------------------------------------------------------------------*/
 
-static int wire_cost(net *n)
+static int wire_cost(asg_net *n)
 {
     asg_wires *w = n->wires;
     asg_seg *s;
@@ -226,75 +232,131 @@ static int wire_cost(net *n)
 /* point and the direction of arrival.  Returns the last state, or -1.	*/
 /*----------------------------------------------------------------------*/
 
+#define BEST(st)	((stamp[st] == searches) ? best[st] : COST_NONE)
+
+/* Least possible cost from point p to any goal */
+
+static int to_goal(int p)
+{
+    int x = p % gw, y = p / gw, d = 0;
+
+    if (x < goalx1) d += goalx1 - x;
+    else if (x > goalx2) d += x - goalx2;
+    if (y < goaly1) d += goaly1 - y;
+    else if (y > goaly2) d += y - goaly2;
+    return d * COST_STEP;
+}
+
+static void set_state(int state, int cost, int prev)
+{
+    best[state] = cost;
+    stamp[state] = searches;
+    from[state] = prev;
+    ring_add(cost + to_goal(state / 2), state);
+}
+
 static int search(void)
 {
     int i, p, q, c, dir, vertical, now, cost, state, here, empty;
 
+    searches++;
     for (i = 0; i < NBUCKETS; i++) ring[i].n = 0;
-    for (p = 0; p < gw * gh; p++) {
-	best[2 * p] = best[2 * p + 1] = COST_NONE;
+    now = COST_NONE;
+    for (i = 0; i < ntree; i++) {
+	p = tree[i];
 	/* No junctions on top of the wire of another net */
-	if ((grid[p] & AT_TREE) && !(grid[p] & AT_WIRE))
-	    for (i = 0; i < 2; i++) {
-		best[2 * p + i] = 0;
-		from[2 * p + i] = -1;
-		ring_add(0, 2 * p + i);
-	    }
+	if (!(grid[p] & AT_WIRE)) now = MIN(now, to_goal(p));
     }
+    if (now == COST_NONE) return -1;
 
-    now = empty = 0;
-    while (empty < NBUCKETS) {
-	if (ring[now % NBUCKETS].n == 0) {
-	    now++;
-	    empty++;
-	    continue;
-	}
-	empty = 0;
-	here = ring[now % NBUCKETS].state[--ring[now % NBUCKETS].n];
-	if (now > best[here]) continue;
-	p = here / 2;
-	vertical = here % 2;
-	if (grid[p] & AT_GOAL) return here;
+    /* The tree is spread over a range of costs that may not fit in the	*/
+    /* ring, so its points are added when the search gets that far.	*/
+    /* "waiting" is the lowest of those which have not been added.	*/
 
-	for (dir = 0; dir < 4; dir++) {
-	    if (vertical != dir / 2) {
-		if (grid[p] & AT_WIRE) continue;	/* No corners here, either */
-		if (from[here] < 0) continue;	/* Other state does this */
+    empty = 0;
+    {
+	int waiting = now, next;
+
+	while (TRUE) {
+	    if (now >= waiting) {
+		next = COST_NONE;
+		for (i = 0; i < ntree; i++) {
+		    p = tree[i];
+		    if (grid[p] & AT_WIRE) continue;
+		    c = to_goal(p);
+		    if (c < waiting) continue;
+		    if (c < now + NBUCKETS / 2) {
+			set_state(2 * p, 0, -1);
+			set_state(2 * p + 1, 0, -1);
+		    }
+		    else next = MIN(next, c);
+		}
+		waiting = next;
+		empty = 0;
 	    }
-	    q = p + ((dir / 2) ? gw : 1) * ((dir % 2) ? 1 : -1);
-	    if (grid[q] & AT_TREE) continue;
-	    c = step_cost(q, dir / 2);
-	    if (c < 0) continue;
-	    cost = now + c;
-	    if (vertical != dir / 2) cost += COST_BEND;
-	    state = 2 * q + dir / 2;
-	    if (cost < best[state]) {
-		best[state] = cost;
-		from[state] = here;
-		ring_add(cost, state);
+	    if (ring[now % NBUCKETS].n == 0) {
+		now++;
+		if (++empty < NBUCKETS) continue;
+		if (waiting == COST_NONE) return -1;
+		now = waiting;
+		continue;
+	    }
+	    empty = 0;
+	    here = ring[now % NBUCKETS].state[--ring[now % NBUCKETS].n];
+	    p = here / 2;
+	    if (now > best[here] + to_goal(p)) continue;
+	    work += 1.0;
+	    vertical = here % 2;
+	    if (grid[p] & AT_GOAL) return here;
+
+	    for (dir = 0; dir < 4; dir++) {
+		if (vertical != dir / 2) {
+		    if (grid[p] & AT_WIRE) continue;	/* No corners here, either */
+		    if (from[here] < 0) continue;	/* Other state does this */
+		}
+		q = p + ((dir / 2) ? gw : 1) * ((dir % 2) ? 1 : -1);
+		if (grid[q] & AT_TREE) continue;
+		c = step_cost(q, dir / 2);
+		if (c < 0) continue;
+		cost = best[here] + c;
+		if (vertical != dir / 2) cost += COST_BEND;
+		state = 2 * q + dir / 2;
+		if (cost < BEST(state)) set_state(state, cost, here);
 	    }
 	}
     }
-    return -1;
+}
+
+static void add_tree(int p)
+{
+    if (ntree == maxtree) {
+	maxtree += 1024;
+	tree = (int *)((tree == NULL) ? malloc(maxtree * sizeof(int)) :
+		realloc(tree, maxtree * sizeof(int)));
+    }
+    tree[ntree++] = p;
+    grid[p] |= AT_TREE;
 }
 
 /*----------------------------------------------------------------------*/
 /* Route net "n", which has no wires.  Returns FALSE if not possible.	*/
 /*----------------------------------------------------------------------*/
 
-static int route_net(net *n)
+static int route_net(asg_net *n)
 {
-    tlist *tl;
+    asg_pin *tl;
     int state, p, x, y, px, py, goals = 0;
 
-    for (tl = n->terms; tl != NULL; tl = tl->next) {
-	x = tl->this->x_pos + tl->this->mod->x_pos;
-	y = tl->this->y_pos + tl->this->mod->y_pos;
+    ntree = 0;
+
+    for (tl = n->pins; tl != NULL; tl = tl->netnext) {
+	x = tl->x + tl->part->x;
+	y = tl->y + tl->part->y;
 	if (!INSIDE(x, y)) return FALSE;
 	p = POINT(x, y);
 	if (grid[p] & (AT_BOX | AT_WIRE)) return FALSE;
 	if (grid[p] & (AT_TREE | AT_GOAL)) continue;
-	if (tl == n->terms) grid[p] |= AT_TREE;
+	if (tl == n->pins) add_tree(p);
 	else {
 	    grid[p] |= AT_GOAL;
 	    goals++;
@@ -302,6 +364,18 @@ static int route_net(net *n)
     }
 
     while (goals > 0) {
+	/* Find the box around the terminals which are left */
+	goalx1 = goaly1 = 1000000;
+	goalx2 = goaly2 = -1;
+	for (tl = n->pins; tl != NULL; tl = tl->netnext) {
+	    x = tl->x + tl->part->x;
+	    y = tl->y + tl->part->y;
+	    if (!(grid[POINT(x, y)] & AT_GOAL)) continue;
+	    goalx1 = MIN(goalx1, x - gx);
+	    goalx2 = MAX(goalx2, x - gx);
+	    goaly1 = MIN(goaly1, y - gy);
+	    goaly2 = MAX(goaly2, y - gy);
+	}
 	state = search();
 	if (state < 0) return FALSE;
 
@@ -312,7 +386,8 @@ static int route_net(net *n)
 	for (; state >= 0; state = from[state]) {
 	    p = state / 2;
 	    if (grid[p] & AT_GOAL) goals--;
-	    grid[p] = (grid[p] | AT_TREE) & ~AT_GOAL;
+	    grid[p] &= ~AT_GOAL;
+	    if (!(grid[p] & AT_TREE)) add_tree(p);
 	    if ((from[state] < 0) || (state % 2 != from[state] % 2)) {
 		/* The wire changes direction at the previous point */
 		if (from[state] >= 0) p = from[state] / 2;
@@ -338,7 +413,7 @@ static void free_wires(asg_wires *w)
 
 /* Give net "n" new wires, ignoring and forgetting any it had */
 
-static int new_wires(net *n)
+static int new_wires(asg_net *n)
 {
     int result;
 
@@ -361,15 +436,16 @@ static int new_wires(net *n)
 /* that never works for one net, try all pairs of nets.			*/
 /*----------------------------------------------------------------------*/
 
-static int push_aside(net *n)
+static int push_aside(asg_net *n)
 {
-    nlist *nl, *nl2;
-    net *a, *b;
+    asg_net *nl, *nl2;
+    asg_net *a, *b;
     asg_wires *olda, *oldb;
 
-    for (nl = nets; nl != NULL; nl = nl->next) {
-	a = nl->this;
+    for (nl = asg_nets; nl != NULL; nl = nl->next) {
+	a = nl;
 	if ((a == n) || (a->wires == NULL)) continue;
+	if (work > MAX_WORK) return FALSE;
 	olda = a->wires;
 	a->wires = NULL;
 	if (new_wires(n)) {
@@ -383,14 +459,15 @@ static int push_aside(net *n)
 	a->wires = olda;
     }
 
-    if (list_length(nets) > MAX_PAIRS) return FALSE;
-    for (nl = nets; nl != NULL; nl = nl->next) {
-	a = nl->this;
+    if (nnets > MAX_PAIRS) return FALSE;
+    for (nl = asg_nets; nl != NULL; nl = nl->next) {
+	a = nl;
 	if ((a == n) || (a->wires == NULL)) continue;
 	olda = a->wires;
 	for (nl2 = nl->next; nl2 != NULL; nl2 = nl2->next) {
-	    b = nl2->this;
+	    b = nl2;
 	    if ((b == n) || (b->wires == NULL)) continue;
+	    if (work > MAX_WORK) return FALSE;
 	    oldb = b->wires;
 	    a->wires = b->wires = NULL;
 	    if (new_wires(n) && new_wires(a) && new_wires(b)) {
@@ -410,24 +487,52 @@ static int push_aside(net *n)
 
 /*----------------------------------------------------------------------*/
 
-void asg_reroute(void)
+/* Half the perimeter of the box around the pins of a net */
+
+static int net_size(asg_net *n)
 {
-    nlist *nl;
-    mlist *ml;
-    module *m;
-    net *n;
+    asg_pin *tl;
+    int x, y, x1 = 1000000, x2 = -1000000, y1 = 1000000, y2 = -1000000;
+
+    for (tl = n->pins; tl != NULL; tl = tl->netnext) {
+	x = tl->x + tl->part->x;
+	y = tl->y + tl->part->y;
+	x1 = MIN(x1, x);
+	x2 = MAX(x2, x);
+	y1 = MIN(y1, y);
+	y2 = MAX(y2, y);
+    }
+    return (n->pins == NULL) ? 0 : x2 - x1 + y2 - y1;
+}
+
+static int by_size(const void *a, const void *b)
+{
+    return net_size(*(asg_net **)a) - net_size(*(asg_net **)b);
+}
+
+/* Route all nets.  Nets which already have wires keep them unless there	*/
+/* is something better.  If "rearrange" is TRUE then move others out of	*/
+/* the way of nets that cannot be routed, which can take a long time.	*/
+
+void asg_route(int rearrange)
+{
+    asg_net **order;
+    asg_net *nl;
+    asg_part *ml;
+    asg_part *m;
+    asg_net *n;
     asg_wires *old;
     int x1, y1, x2, y2, i, pass, cost, changed;
 
-    if (modules == NULL) return;
+    if (asg_parts == NULL) return;
     x1 = y1 = 1000000;
     x2 = y2 = -1000000;
-    for (ml = modules; ml != NULL; ml = ml->next) {
-	m = ml->this;
-	x1 = MIN(x1, m->x_pos);
-	y1 = MIN(y1, m->y_pos);
-	x2 = MAX(x2, m->x_pos + m->x_size);
-	y2 = MAX(y2, m->y_pos + m->y_size);
+    for (ml = asg_parts; ml != NULL; ml = ml->next) {
+	m = ml;
+	x1 = MIN(x1, m->x);
+	y1 = MIN(y1, m->y);
+	x2 = MAX(x2, m->x + m->w);
+	y2 = MAX(y2, m->y + m->h);
     }
     gx = x1 - MAZE_MARGIN;
     gy = y1 - MAZE_MARGIN;
@@ -438,23 +543,36 @@ void asg_reroute(void)
     grid = (unsigned char *)malloc(gw * gh);
     best = (int *)malloc(2 * gw * gh * sizeof(int));
     from = (int *)malloc(2 * gw * gh * sizeof(int));
+    stamp = (int *)calloc(2 * gw * gh, sizeof(int));
+    searches = 0;
+    work = 0.0;
+    tree = NULL;
+    maxtree = 0;
     memset(ring, 0, sizeof(ring));
     mark_modules();
+
+    /* Short nets go first, as they have the fewest ways around others */
+
+    for (nnets = 0, nl = asg_nets; nl != NULL; nl = nl->next) nnets++;
+    order = (asg_net **)malloc((nnets + 1) * sizeof(asg_net *));
+    for (i = 0, nl = asg_nets; nl != NULL; nl = nl->next) order[i++] = nl;
+    qsort(order, nnets, sizeof(asg_net *), by_size);
 
     /* The first pass is only for nets without wires, so that they	*/
     /* have their turn before the space is used by something else.	*/
 
     for (pass = 0; pass < MAZE_PASSES; pass++) {
 	changed = FALSE;
-	for (nl = nets; nl != NULL; nl = nl->next) {
-	    n = nl->this;
-	    if (list_length(n->terms) < 2) continue;
+	for (i = 0; i < nnets; i++) {
+	    n = order[i];
+	    if (asg_net_size(n) < 2) continue;
 	    if ((pass == 0) && (n->wires != NULL)) continue;
 
 	    mark_others(n);
 	    cost = wire_cost(n);
 	    old = n->wires;
-	    if (!new_wires(n) && (old == NULL) && (pass > 0)) push_aside(n);
+	    if (!new_wires(n) && (old == NULL) && (pass > 0) && rearrange)
+		push_aside(n);
 	    if ((n->wires != NULL) && ((old == NULL) || (wire_cost(n) < cost))) {
 		free_wires(old);
 		changed = TRUE;
@@ -467,10 +585,13 @@ void asg_reroute(void)
 	if ((pass > 0) && (changed == FALSE)) break;
     }
 
+    free(order);
     free(box);
     free(grid);
     free(best);
     free(from);
+    free(stamp);
+    if (tree != NULL) free(tree);
     for (i = 0; i < NBUCKETS; i++)
 	if (ring[i].state != NULL) free(ring[i].state);
 }

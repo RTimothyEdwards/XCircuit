@@ -1375,7 +1375,7 @@ void write_scale_position_and_run_gs(float norm, float xpos, float ypos,
 #ifdef HAVE_GS
    int i, code, exit_code;
    void *instance;
-   char gs_cmd[256];
+   char gs_cmd[STRSIZE + 256];
    char display_format[] = "-dDisplayFormat=........";
    char pixmap_size[] = "-g........x........";
    int argc = sizeof(gs_argv) / sizeof(gs_argv[0]);
@@ -1386,7 +1386,7 @@ void write_scale_position_and_run_gs(float norm, float xpos, float ypos,
    argv[argc++] = display_format;
    argv[argc++] = pixmap_size;
 
-   sprintf(gs_cmd,
+   snprintf(gs_cmd, sizeof(gs_cmd),
 	 " /GSobj save def"
    	 " /setpagedevice {pop} def"
    	 " gsave"

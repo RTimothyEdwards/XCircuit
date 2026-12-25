@@ -38,7 +38,7 @@ extern Globaldata xobjs;
 extern short fontcount;
 extern fontinfo *fonts;
 extern colorindex *colorlist;
-extern char _STR[150];
+extern char _STR[STRSIZE];
 
 #ifdef HAVE_CAIRO
 extern const char *utf8encodings[][256];

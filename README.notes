@@ -12,16 +12,18 @@ not be of interest to anyone.
 
 ASG:
 
-   Versions beginning with 3.2 can be compiled with the ASG package,
-or "Automatic Schematic Generation".  The package is derived from SPAR,
-written by Stephen Frezza (currently at Gannon University).  SPAR is
-based on the same "corner-stitched tile" structures used by the EDA
-tool "magic", modified to encompass the probabilistic nature of auto-
-routing.  The ASG package currently supports (to a limited extent)
-reading of SPICE files, but will eventually support EDIF netlist output
-from Verilog (and possibly VHDL) for turning netlists into schematics.
-Also, the ASG package will handle constrained moving, re-routing networks
-in response to moving elements around the schematic drawing.
+   XCircuit is compiled with the ASG package, or "Automatic Schematic
+Generation" (unless configured with option --disable-asg), which draws a
+schematic from a SPICE netlist (menu "File->Import->Import SPICE Deck",
+or the command "xcircuit::page import spice <filename>").  Each
+subcircuit is drawn on its own page.  Load the libraries of the PDK first
+(for example, by sourcing its .xcircuitrc file), so that its devices are
+drawn with their own symbols; see asg/symbol.c.  Otherwise, components
+that start with a standard SPICE letter are drawn with the symbols of
+AnalogLib3 and AnalogLib2, and all others as boxes.  See the comments at
+the top of asg/stack.c and asg/maze.c for the method.  Earlier versions
+used SPAR, written by Stephen Frezza (Gannon University), which is no
+longer part of the source.
 
 Toolscript:
 

@@ -52,7 +52,7 @@
 /* External Variable definitions                                          */
 /*------------------------------------------------------------------------*/
 
-extern char _STR2[250], _STR[150];
+extern char _STR2[STRSIZE], _STR[STRSIZE];
 extern Globaldata xobjs;
 extern XCWindowData *areawin;
 extern Display *dpy;

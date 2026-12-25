@@ -204,7 +204,7 @@ void SVGCreateImages(int page)
        u_char b[4];
        u_long i;
     } pixel;
-    char *fname, outname[128], *pptr;
+    char *fname, outname[STRSIZE + 8], *pptr;
 #ifndef XC_WIN32
     pid_t pid;
 #endif
@@ -241,7 +241,7 @@ void SVGCreateImages(int page)
 
        /* Run "convert" to make this into a png file */
 
-       strcpy(outname, img->filename);
+       snprintf(outname, STRSIZE, "%s", img->filename);
        if ((pptr = strrchr(outname, '.')) != NULL)
 	  strcpy(pptr, ".png");
        else
@@ -270,7 +270,7 @@ void SVGDrawGraphic(graphicptr gp)
     XPoint ppt, corner;
     Imagedata *img;
     int i;
-    char outname[128], *pptr;
+    char outname[STRSIZE + 8], *pptr;
     float tscale;
     float rotation;
     int width = xcImageGetWidth(gp->source);
@@ -283,7 +283,7 @@ void SVGDrawGraphic(graphicptr gp)
     }
     if (i == xobjs.images) return;
 
-    strcpy(outname, img->filename);
+    snprintf(outname, STRSIZE, "%s", img->filename);
     if ((pptr = strrchr(outname, '.')) != NULL)
        strcpy(pptr, ".png");
     else
@@ -1111,7 +1111,7 @@ OutputSVG(char *filename, Boolean fullscale)
 int xctcl_svg(ClientData clientData, Tcl_Interp *interp,
         int objc, Tcl_Obj *CONST objv[])
 {
-   char filename[128], *pptr;
+   char filename[STRSIZE + 8], *pptr;
    Boolean fullscale = 0;
    int locobjc = objc;
    char *lastarg;
@@ -1133,12 +1133,12 @@ int xctcl_svg(ClientData clientData, Tcl_Interp *interp,
 
    if (locobjc >= 2) {
       /* If there is a non-option argument, use it for the output filename */
-      sprintf(filename, "%s", Tcl_GetString(objv[1]));
+      snprintf(filename, STRSIZE, "%s", Tcl_GetString(objv[1]));
    }
    else if (xobjs.pagelist[areawin->page]->pageinst->thisobject->name == NULL)
-      sprintf(filename, "%s", xobjs.pagelist[areawin->page]->filename);
+      snprintf(filename, STRSIZE, "%s", xobjs.pagelist[areawin->page]->filename);
    else
-      sprintf(filename, "%s",  xobjs.pagelist[areawin->page]->pageinst->thisobject->name);
+      snprintf(filename, STRSIZE, "%s",  xobjs.pagelist[areawin->page]->pageinst->thisobject->name);
 
    pptr = strrchr(filename, '.');
    if (pptr != NULL)

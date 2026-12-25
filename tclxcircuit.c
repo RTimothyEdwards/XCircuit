@@ -39,7 +39,7 @@ extern Tcl_Interp *consoleinterp;
 extern Display *dpy;
 extern Colormap cmap;
 extern Pixmap   STIPPLE[STIPPLES];  /* Polygon fill-style stipple patterns */
-extern char _STR[150], _STR2[250];
+extern char _STR[STRSIZE], _STR2[STRSIZE];
 extern XCWindowData *areawin;
 extern Globaldata xobjs;
 extern int screenDPI;
@@ -114,10 +114,6 @@ WaitVisibilityProc(ClientData clientData, XEvent *eventPtr)
   #endif
 #endif
 
-#ifdef ASG
-   extern int SetDebugLevel(int *level);
-#endif
-
 /*----------------------------------------------------------------------*/
 /* Reimplement strdup() to use Tcl_Alloc().				*/
 /* Note that "strdup" is defined as "Tcl_Strdup" in xcircuit.h.		*/
@@ -134,6 +130,24 @@ char *Tcl_Strdup(const char *s)
       memcpy(snew, s, slen);
 
    return snew;
+}
+
+/*----------------------------------------------------------------------*/
+/* Evaluate a command given as a list of words, ignoring any error.	*/
+/* This is the same as evaluating "catch {<command>}", except that the	*/
+/* words may contain any characters, such as unbalanced braces.		*/
+/*----------------------------------------------------------------------*/
+
+void EvalCatch(int objc, Tcl_Obj *objv[])
+{
+   Tcl_Obj *script[2];
+   int i;
+
+   script[0] = Tcl_NewStringObj("catch", -1);
+   script[1] = Tcl_NewListObj(objc, objv);
+   for (i = 0; i < 2; i++) Tcl_IncrRefCount(script[i]);
+   Tcl_EvalObjv(xcinterp, 2, script, 0);
+   for (i = 0; i < 2; i++) Tcl_DecrRefCount(script[i]);
 }
 
 /*----------------------------------------------------------------------*/
@@ -183,7 +197,8 @@ void tcl_vprintf(FILE *f, const char *fmt, va_list args_in)
 
     for (i = 24; *(outptr + i) != '\0'; i++) {
        if (*(outptr + i) == '\"' || *(outptr + i) == '[' ||
-	  	*(outptr + i) == ']' || *(outptr + i) == '\\')
+	  	*(outptr + i) == ']' || *(outptr + i) == '\\' ||
+		*(outptr + i) == '$')
 	  escapes++;
     }
 
@@ -193,7 +208,8 @@ void tcl_vprintf(FILE *f, const char *fmt, va_list args_in)
       escapes = 0;
       for (i = 24; *(outptr + i) != '\0'; i++) {
 	  if (*(outptr + i) == '\"' || *(outptr + i) == '[' ||
-	    		*(outptr + i) == ']' || *(outptr + i) == '\\') {
+	    		*(outptr + i) == ']' || *(outptr + i) == '\\' ||
+			*(outptr + i) == '$') {
 	     *(finalstr + i + escapes) = '\\';
 	     escapes++;
 	  }
@@ -1388,12 +1404,12 @@ int xctcl_symschem(ClientData clientData, Tcl_Interp *interp,
 	 /* on the right view.						*/
 
 	 if (topobject->schemtype == PRIMARY || topobject->schemtype == SECONDARY) {
-	    if (!strncmp(Tcl_GetString(objv[0]), "sym", 3)) {
+	    if (!strncmp(GetCanonicalName(Tcl_GetString(objv[0])), "sym", 3)) {
 	       swapschem(0, -1, NULL);
 	    }
 	 }
 	 else {
-	    if (!strncmp(Tcl_GetString(objv[0]), "sch", 3)) {
+	    if (!strncmp(GetCanonicalName(Tcl_GetString(objv[0])), "sch", 3)) {
 	       swapschem(0, -1, NULL);
 	    }
 	 }
@@ -1447,12 +1463,12 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
    static char *subCmds[] = {
       "write", "highlight", "unhighlight", "goto", "get", "select", "parse",
       "position", "make", "connect", "unconnect", "autonumber", "ratsnest",
-      "update", NULL
+      "update", "next", "previous", NULL
    };
    enum SubIdx {
       WriteIdx, HighLightIdx, UnHighLightIdx, GoToIdx, GetIdx, SelectIdx,
 	ParseIdx, PositionIdx, MakeIdx, ConnectIdx, UnConnectIdx,
-	AutoNumberIdx, RatsNestIdx, UpdateIdx
+	AutoNumberIdx, RatsNestIdx, UpdateIdx, NextIdx, PreviousIdx
    };
 
    if (objc == 1) {
@@ -1485,6 +1501,10 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	 /* Specifically avoid calling updatenets() */
 	 if ((topobject->labels != NULL) || (topobject->polygons != NULL))
 	    valid = True;
+	 break;
+      case NextIdx: case PreviousIdx:
+	 /* These update the netlist only if needed */
+	 valid = True;
 	 break;
    }
 
@@ -1600,7 +1620,9 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	     /* If the current object is a symbol that has a schematic,	*/
 	     /* go to the schematic.					*/
 
-	     if (topobject->schemtype != PRIMARY && topobject->symschem != NULL)
+	     if (topobject->schemtype != PRIMARY &&
+			topobject->schemtype != SECONDARY &&
+			topobject->symschem != NULL)
 		swapschem(0, -1, NULL);
 	 }
 	 else {
@@ -1908,7 +1930,9 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	       slave = NameToPageObject(Tcl_GetString(objv[2]), NULL, &spage);
 	    }
 	    else {
-	       if (spage >= xobjs.pages) {
+	       spage--;		/* Page numbers start from 1 */
+	       if ((spage < 0) || (spage >= xobjs.pages) ||
+			(xobjs.pagelist[spage]->pageinst == NULL)) {
 		  Tcl_SetResult(interp, "Bad page number for secondary schematic", NULL);
 		  return TCL_ERROR;
 	       }
@@ -1946,7 +1970,9 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	       slave = NameToPageObject(Tcl_GetString(objv[3]), NULL, &spage);
 	    }
 	    else {
-	       if (spage >= xobjs.pages) {
+	       spage--;		/* Page numbers start from 1 */
+	       if ((spage < 0) || (spage >= xobjs.pages) ||
+			(xobjs.pagelist[spage]->pageinst == NULL)) {
 		  Tcl_SetResult(interp, "Bad page number for secondary schematic", NULL);
 		  return TCL_ERROR;
 	       }
@@ -1971,11 +1997,12 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	 else
 	    mpage--;
 
-	 if ((mpage >= xobjs.pages) || (xobjs.pagelist[mpage]->pageinst == NULL)) {
+	 if ((mpage < 0) || (mpage >= xobjs.pages) ||
+		(xobjs.pagelist[mpage]->pageinst == NULL)) {
 	    Tcl_SetResult(interp, "Bad page number for master schematic", NULL);
 	    return TCL_ERROR;
 	 }
-	 else if (mpage == areawin->page) {
+	 else if (mpage == spage) {
 	    Tcl_SetResult(interp, "Attempt to specify schematic "
 				"as its own master", NULL);
 	    return TCL_ERROR;
@@ -1993,8 +2020,24 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	    return TCL_ERROR;
 	 }
 
+	 /* Several pages may share one primary schematic, but a secondary	*/
+	 /* schematic cannot be the primary of another one.			*/
+
+	 if (master->schemtype == SECONDARY) master = master->symschem;
+	 if ((master == slave) || has_secondary(slave)) {
+	    Tcl_SetResult(interp, "Page is already a primary schematic", NULL);
+	    return TCL_ERROR;
+	 }
+	 if ((slave->schemtype != SECONDARY) && (slave->symschem != NULL)) {
+	    Tcl_SetResult(interp, "Secondary schematic is associated with a "
+				"symbol, and must be disassociated first", NULL);
+	    return TCL_ERROR;
+	 }
+
+	 destroynets(slave);
 	 slave->schemtype = SECONDARY;
 	 slave->symschem = master;
+	 destroynets(master);
 	 break;
 
       case UnHighLightIdx:	/* remove network connectivity highlight */
@@ -2172,6 +2215,26 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
       case RatsNestIdx:
 	 /* Experimental netlist stuff! */
 	 ratsnest(areawin->topinstance);
+	 break;
+
+      case NextIdx:		/* go to the next or previous sheet of the  */
+      case PreviousIdx:		/* schematic, or of the selected nets.	    */
+	 if ((objc > 3) || ((objc == 3) &&
+			strcmp(Tcl_GetString(objv[2]), "sheet") &&
+			strcmp(Tcl_GetString(objv[2]), "selected"))) {
+	    Tcl_WrongNumArgs(interp, 2, objv, "[sheet|selected]");
+	    return TCL_ERROR;
+	 }
+
+	 /* Return the page number, or nothing if there is only one	*/
+	 /* sheet or (with "selected") if no net is selected.		*/
+
+	 mpage = tracesheet((idx == NextIdx) ? 1 : -1, (objc == 3) &&
+			!strcmp(Tcl_GetString(objv[2]), "selected"));
+	 if (mpage >= 0)
+	    Tcl_SetObjResult(interp, Tcl_NewIntObj(mpage + 1));
+	 else
+	    Tcl_ResetResult(interp);
 	 break;
    }
    return XcTagCallback(interp, objc, objv);
@@ -4401,7 +4464,7 @@ int xctcl_label(ClientData clientData, Tcl_Interp *interp,
 	    labeltext(idx2, (char *)&fvalue);
 	 }
 	 else if ((idx2 == KERN) && (objc - nidx == 3)) {
-	    strcpy(_STR2, Tcl_GetString(objv[nidx + 2]));
+	    snprintf(_STR2, STRSIZE, "%s", Tcl_GetString(objv[nidx + 2]));
 	    setkern(NULL, NULL);
 	 }
 	 else if ((idx2 == TEXT_STRING) && (objc - nidx == 3)) {
@@ -5866,7 +5929,7 @@ int xctcl_instance(ClientData clientData, Tcl_Interp *interp,
 	    }
 	 }
 	 else {
-	    strcpy(_STR2, Tcl_GetString(objv[2]));
+	    snprintf(_STR2, STRSIZE, "%s", Tcl_GetString(objv[2]));
 	    setosize((Tk_Window)clientData, NULL);
 	 }
 	 break;
@@ -6533,16 +6596,6 @@ int xctcl_config(ClientData clientData, Tcl_Interp *interp,
 	 break;
 
       case DebugIdx:
-#ifdef ASG
-	 if (objc == 3) {
-	    result = Tcl_GetIntFromObj(interp, objv[2], &tmpint);
-	    if (result != TCL_OK) return result;
-	    SetDebugLevel(&tmpint);
-	 }
-	 else {
-	    Tcl_SetObjResult(interp, Tcl_NewIntObj(SetDebugLevel(NULL)));
-	 }
-#endif
 	 break;
 
 
@@ -6656,7 +6709,7 @@ int xctcl_config(ClientData clientData, Tcl_Interp *interp,
 		  break;
 	       }
 	       else {
-	          strcpy(_STR2, Tcl_GetString(objv[3]));
+	          snprintf(_STR2, STRSIZE, "%s", Tcl_GetString(objv[3]));
 	          setgrid(NULL, &(curpage->gridspace));
 	       }
 	    }
@@ -6680,7 +6733,7 @@ int xctcl_config(ClientData clientData, Tcl_Interp *interp,
 		  break;
 	       }
 	       else {
-	          strcpy(_STR2, Tcl_GetString(objv[3]));
+	          snprintf(_STR2, STRSIZE, "%s", Tcl_GetString(objv[3]));
 	          setgrid(NULL, &(curpage->snapspace));
 	       }
 	    }
@@ -6762,7 +6815,7 @@ int xctcl_config(ClientData clientData, Tcl_Interp *interp,
 	    return TCL_ERROR;
 	 }
 	 else {
-	    strcpy(_STR2, Tcl_GetString(objv[2]));
+	    snprintf(_STR2, STRSIZE, "%s", Tcl_GetString(objv[2]));
 	    setwidth(NULL, &(curpage->wirewidth));
 	 }
 	 break;
@@ -6912,7 +6965,7 @@ int xctcl_config(ClientData clientData, Tcl_Interp *interp,
 	    Tcl_SetObjResult(interp, objPtr);
 	 }
 	 else if (objc == 3) {
-	    strcpy(_STR2, Tcl_GetString(objv[2]));
+	    snprintf(_STR2, STRSIZE, "%s", Tcl_GetString(objv[2]));
 	    setdscale(NULL, &(curpage->drawingscale));
 	 }
 	 else {
@@ -7085,8 +7138,8 @@ int xctcl_promptsavepage(ClientData clientData, Tcl_Interp *interp,
 
    if (curpage->filename != NULL) {
       if (strstr(curpage->filename, ".") == NULL)
-         sprintf(_STR2, "%s.ps", curpage->filename);
-      else sprintf(_STR2, "%s", curpage->filename);
+         snprintf(_STR2, STRSIZE, "%s.ps", curpage->filename);
+      else snprintf(_STR2, STRSIZE, "%s", curpage->filename);
       if (stat(_STR2, &statbuf) == 0) {
          Wprintf("  Warning:  File exists");
       }
@@ -7191,7 +7244,7 @@ int loadlinkfile(objinstptr tinst, char *filename, int target, Boolean do_load)
 {
    int j, savepage;
    FILE *ps;
-   char file_return[150];
+   char file_return[STRSIZE];
    int result;
    Boolean fgood;
 
@@ -7210,7 +7263,7 @@ int loadlinkfile(objinstptr tinst, char *filename, int target, Boolean do_load)
    else if (!strcmp(filename, "%N"))
       strcpy(_STR, tinst->thisobject->name);
    else
-      strcpy(_STR, filename);
+      snprintf(_STR, STRSIZE, "%s", filename);
 
    /* When loading links, we want to avoid	*/
    /* loading the same file more than once, so	*/
@@ -7219,7 +7272,7 @@ int loadlinkfile(objinstptr tinst, char *filename, int target, Boolean do_load)
    /* page with a link to the same object is a	*/
    /* duplicate.				*/
 
-   ps = fileopen(_STR, ".ps", file_return, 149);
+   ps = fileopen(_STR, ".ps", file_return, STRSIZE - 1);
    if (ps != NULL) {
       fgood = TRUE;
       fclose(ps);
@@ -7288,6 +7341,35 @@ int loadlinkfile(objinstptr tinst, char *filename, int target, Boolean do_load)
     changepage(savepage);
     return result;
 }
+
+#ifdef ASG
+
+/*----------------------------------------------------------------------*/
+/* Load the libraries that provide symbols for standard SPICE		*/
+/* components, unless they are already present.  They all go on one	*/
+/* library page.  Only the last one is required.			*/
+/*----------------------------------------------------------------------*/
+
+static Boolean loadasglibs()
+{
+   static char *techs[] = {"analoglib3", "analoglib2", "asg_spice", NULL};
+   /* An object from each one.  The technology by itself is not enough	*/
+   /* to go by, as analoglib3 contains an object from analoglib2.	*/
+   static char *objs[] = {"analoglib3::nMOS", "analoglib2::nMOS", "asg_spice::NMOS3"};
+   short ilib = -1;
+   int i;
+   Boolean result = TRUE;
+
+   for (i = 0; techs[i] != NULL; i++) {
+      if (NameToObject(objs[i], NULL, FALSE) != NULL) continue;
+      if (ilib < 0) ilib = createlibrary(FALSE);
+      snprintf(_STR, STRSIZE, "%s.lps", techs[i]);
+      result = loadlibrary(ilib);
+   }
+   return result;
+}
+
+#endif /* ASG */
 
 /*----------------------------------------------------------------------*/
 
@@ -7408,7 +7490,7 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 
       case LoadIdx:
 	 TechReplaceSave();
-	 sprintf(_STR2, "%s", Tcl_GetString(objv[2 + nidx]));
+	 snprintf(_STR2, STRSIZE, "%s", Tcl_GetString(objv[2 + nidx]));
 	 for (i = 3 + nidx; i < objc; i++) {
 	    argv = Tcl_GetString(objv[i]);
 	    if ((*argv == '-') && !strncmp(argv, "-repl", 5)) {
@@ -7433,8 +7515,8 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 	       }
 	    }
 	    else {
-	       strcat(_STR2, ",");
-	       strcat(_STR2, argv);
+	       strncat(_STR2, ",", STRSIZE - 1 - strlen(_STR2));
+	       strncat(_STR2, argv, STRSIZE - 1 - strlen(_STR2));
 	    }
 	 }
 
@@ -7494,10 +7576,11 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 
 	 switch (importtype) {
 	    case XCircuitIdx:
-	       sprintf(_STR2, "%s", Tcl_GetString(objv[3 + nidx]));
+	       snprintf(_STR2, STRSIZE, "%s", Tcl_GetString(objv[3 + nidx]));
 	       for (i = 4; i < objc; i++) {
-		  strcat(_STR2, ",");
-		  strcat(_STR2, Tcl_GetString(objv[i + nidx]));
+		  strncat(_STR2, ",", STRSIZE - 1 - strlen(_STR2));
+		  strncat(_STR2, Tcl_GetString(objv[i + nidx]),
+			STRSIZE - 1 - strlen(_STR2));
 	       }
 	       if (savepage != pageno) newpage(pageno);
 	       importfile();
@@ -7511,7 +7594,7 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 		  Tcl_SetObjResult(interp, objPtr);
 		  return XcTagCallback(interp, objc, objv);
 	       }
-	       sprintf(_STR2, "%s", Tcl_GetString(objv[3 + nidx]));
+	       snprintf(_STR2, STRSIZE, "%s", Tcl_GetString(objv[3 + nidx]));
 	       if (savepage != pageno) newpage(pageno);
 	       loadbackground();
 	       if (savepage != pageno) newpage(savepage);
@@ -7519,23 +7602,16 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 
 	    case SPICEIdx:
 #ifdef ASG
-	       /* Make sure that the ASG library is present */
+	       /* Make sure that the libraries which the importer falls	*/
+	       /* back on are present.					*/
 
-	       if (NameToLibrary(ASG_SPICE_LIB) < 0) {
-		  short ilib;
-
-	          strcpy(_STR, ASG_SPICE_LIB);
-		  ilib = createlibrary(FALSE);
-		  if (loadlibrary(ilib) == FALSE) {
-		     Tcl_SetResult(interp, "Error loading library.\n", NULL);
-		     return TCL_ERROR;
-		  }
-
+	       if (loadasglibs() == FALSE) {
+		  Tcl_SetResult(interp, "Error loading library.\n", NULL);
+		  return TCL_ERROR;
 	       }
 
-	       sprintf(_STR2, Tcl_GetString(objv[3 + nidx]));
 	       if (savepage != pageno) newpage(pageno);
-	       importspice();
+	       importspicefile(Tcl_GetString(objv[3 + nidx]));
 	       if (savepage != pageno) newpage(savepage);
 #else
 	       Tcl_SetResult(interp, "ASG not compiled in;  "
@@ -7561,8 +7637,9 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 	 newpage((short)255);
 	 if (objc == 3) {
 	    curpage = xobjs.pagelist[areawin->page];
-	    strcpy(curpage->pageinst->thisobject->name,
+	    snprintf(curpage->pageinst->thisobject->name, 80, "%s",
 		Tcl_GetString(objv[2]));
+	    renamepage(areawin->page);
 	 }
 	 updatepagelib(PAGELIB, areawin->page);
 	 printname(topobject);
@@ -7575,7 +7652,8 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 	 }
 	 else if (objc - nidx == 3) {
 	    filename = Tcl_GetString(objv[nidx + 2]);
-	    if (strcmp(filename, curpage->filename)) {
+	    if ((curpage->filename != NULL) &&
+			strcmp(filename, curpage->filename)) {
 	       Wprintf("Warning:  Filename is \"%s\" but will be "
 		   "saved as \"%s\"\n", curpage->filename, filename);
 	    }
@@ -7786,7 +7864,7 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 	    return XcTagCallback(interp, objc, objv);
 	 }
 
-         strcpy(_STR2, Tcl_GetString(objv[2 + nidx]));
+         snprintf(_STR2, STRSIZE, "%s", Tcl_GetString(objv[2 + nidx]));
          setoutputpagesize(&curpage->pagesize);
 
          /* Only need to recompute values and refresh if autoscaling is enabled */
@@ -7946,7 +8024,7 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 
 	 /* Whitespace and non-printing characters not allowed */
 
-	 strcpy(_STR2, Tcl_GetString(objv[2 + nidx]));
+	 snprintf(_STR2, STRSIZE, "%s", Tcl_GetString(objv[2 + nidx]));
 	 for (i = 0; i < strlen(_STR2); i++) {
 	    if ((!isprint(_STR2[i])) || (isspace(_STR2[i]))) {
 	       _STR2[i] = '_';
@@ -8584,7 +8662,7 @@ int xctcl_library(ClientData clientData, Tcl_Interp *interp,
 	    }
 	 }
 
-	 strcpy(_STR, filename);
+	 snprintf(_STR, STRSIZE, "%s", filename);
 	 res = loadlibrary(libnum);
 	 if (res == False) {
 	    res = loadfile(2, libnum);
@@ -9015,7 +9093,7 @@ int defaultscript()
    flags = LIBOVERRIDE | LIBLOADED | FONTOVERRIDE;
 
    if (!tmp_s) tmp_s = SCRIPTS_DIR;
-   sprintf(_STR2, "%s/%s", tmp_s, STARTUP_FILE);
+   snprintf(_STR2, STRSIZE, "%s/%s", tmp_s, STARTUP_FILE);
 
    if ((fd = fopen(_STR2, "r")) == NULL) {
       sprintf(_STR2, "%s/%s", SCRIPTS_DIR, STARTUP_FILE);
@@ -9042,7 +9120,7 @@ void execscript()
 
    flags = 0;
 
-   xc_tilde_expand(_STR2, 249);
+   xc_tilde_expand(_STR2, STRSIZE - 1);
    if ((fd = fopen(_STR2, "r")) != NULL) {
       fclose(fd);
       Tcl_EvalFile(xcinterp, _STR2);
@@ -9353,19 +9431,19 @@ int loadrcfile()
 
    /* (names USER_RC_FILE and PROG_VERSION imported from Makefile) */
 
-   sprintf(_STR2, "%s-%s", USER_RC_FILE, PROG_VERSION);
-   xc_tilde_expand(_STR2, 249);
+   snprintf(_STR2, STRSIZE, "%s-%s", USER_RC_FILE, PROG_VERSION);
+   xc_tilde_expand(_STR2, STRSIZE - 1);
    if ((fd = fopen(_STR2, "r")) == NULL) {
       /* Not found; check for the same in $HOME directory */
       if (userdir != NULL) {
-         sprintf(_STR2, "%s/%s-%s", userdir, USER_RC_FILE, PROG_VERSION);
+         snprintf(_STR2, STRSIZE, "%s/%s-%s", userdir, USER_RC_FILE, PROG_VERSION);
          if ((fd = fopen(_STR2, "r")) == NULL) {
 	    /* Not found again; check for rc file w/o version # in CWD */
-            sprintf(_STR2, "%s", USER_RC_FILE);
-            xc_tilde_expand(_STR2, 249);
+            snprintf(_STR2, STRSIZE, "%s", USER_RC_FILE);
+            xc_tilde_expand(_STR2, STRSIZE - 1);
             if ((fd = fopen(_STR2, "r")) == NULL) {
                /* last try: plain USER_RC_FILE in $HOME */
-               sprintf(_STR2, "%s/%s", userdir, USER_RC_FILE);
+               snprintf(_STR2, STRSIZE, "%s/%s", userdir, USER_RC_FILE);
                fd = fopen(_STR2, "r");
             }
 	 }
@@ -9675,14 +9753,14 @@ void xctk_fileselect(ClientData clientData, XEvent *eventPtr)
 {
    XButtonEvent *beventPtr = (XButtonEvent *)eventPtr;
    popupstruct *listp = (popupstruct *)clientData;
-   char curentry[150];
+   char curentry[STRSIZE + 1];
 
    if (beventPtr->button == Button2) {
       Tcl_Eval(xcinterp, ".filelist.textent.txt get");
-      sprintf(curentry, "%.149s", (char *)Tcl_GetStringResult(xcinterp));
+      snprintf(curentry, STRSIZE, "%s", (char *)Tcl_GetStringResult(xcinterp));
 
       if (strlen(curentry) > 0) {
-         if (lookdirectory(curentry, 149))
+         if (lookdirectory(curentry, STRSIZE - 1))
             newfilelist(listp->filew, listp);
 	 else
 	    Tcl_Eval(xcinterp, ".filelist.bbar.okay invoke");
@@ -10319,7 +10397,7 @@ int xctcl_start(ClientData clientData, Tcl_Interp *interp,
       char *libname;
       int target = -1;
 
-      strcpy(_STR2, filearg);
+      snprintf(_STR2, STRSIZE, "%s", filearg);
       libname = (char *)Tcl_GetVar2(xcinterp, "XCOps", "library", 0);
       if (libname != NULL) {
 	 target = NameToLibrary(libname);
@@ -10357,32 +10435,30 @@ int xctcl_start(ClientData clientData, Tcl_Interp *interp,
 
 void W0vprintf(char *window, const char *format, va_list args_in)
 {
-   char tstr[128], *bigstr = NULL, *strptr;
-   int n, size;
+   char tstr[128], *bigstr = NULL;
+   int n;
    va_list args;
+   Tcl_Obj *command[3];
 
    if (window != NULL) {
-      sprintf(tstr, "catch {xcircuit::print %s {", window);
-      size = strlen(tstr);
-
       va_copy(args, args_in);
-      n = vsnprintf(tstr + size, 128 - size, format, args);
+      n = vsnprintf(tstr, 128, format, args);
       va_end(args);
 
-      if (n <= -1 || n > 125 - size) {
-         bigstr = malloc(n + size + 4);
-	 strncpy(bigstr, tstr, size);
+      if (n >= 128) {
+         bigstr = malloc(n + 1);
          va_copy(args, args_in);
-         vsnprintf(bigstr + size, n + 1, format, args);
+         vsnprintf(bigstr, n + 1, format, args);
          va_end(args);
-         strptr = bigstr;
-	 strcat(bigstr, "}}");
       }
-      else {
-         strptr = tstr;
-	 strcat(tstr, "}}");
-      }
-      Tcl_Eval(xcinterp, strptr);
+
+      /* Pass the text as an object and not as part of a script, so	*/
+      /* that it may contain characters which are special to Tcl.	*/
+
+      command[0] = Tcl_NewStringObj("xcircuit::print", -1);
+      command[1] = Tcl_NewStringObj(window, -1);
+      command[2] = Tcl_NewStringObj((bigstr != NULL) ? bigstr : tstr, -1);
+      EvalCatch(3, command);
       if (bigstr != NULL) free(bigstr);
    }
 }

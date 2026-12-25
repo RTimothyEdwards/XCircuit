@@ -45,7 +45,7 @@ extern Display	*dpy;   /* Works well to make this globally accessible */
 extern Cursor	appcursors[NUM_CURSORS];
 extern Globaldata xobjs;
 extern XCWindowData *areawin;
-extern char _STR[150];
+extern char _STR[STRSIZE];
 extern short fontcount;
 extern fontinfo *fonts;
 extern Boolean was_preselected;

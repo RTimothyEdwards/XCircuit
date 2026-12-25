@@ -46,7 +46,7 @@
 /* External variable declarations					*/
 /*----------------------------------------------------------------------*/
 
-extern char _STR2[250], _STR[150];
+extern char _STR2[STRSIZE], _STR[STRSIZE];
 extern fontinfo *fonts;
 extern short fontcount;
 extern XCWindowData *areawin;
@@ -94,7 +94,7 @@ short execcommand(short pflags, char *cmdptr)
    /* startup configuration: enables/disables */
 
    else if (!(a = strcmp(cmdptr, "enable")) || !strcmp(cmdptr, "disable")) {
-      sscanf(argptr, "%149s", _STR);
+      sscanf(argptr, "%1023s", _STR);
       if (!strncmp(_STR, "grid", 4)) {
 	 areawin->gridon = a ? True : False;
 	 toggle(GridGridButton, (pointertype)&areawin->gridon, NULL);
@@ -149,7 +149,7 @@ short execcommand(short pflags, char *cmdptr)
    else if (!strcmp(cmdptr, "load")) {
       int pageno = areawin->page;
       int savepage = areawin->page;
-      if (sscanf(argptr, "%249s %d", _STR, &pageno) >= 1) {
+      if (sscanf(argptr, "%1023s %d", _STR, &pageno) >= 1) {
 	 if (pageno != savepage) newpage(pageno);
 	 startloadfile(-1);
 	 if (pageno != savepage) newpage(savepage);
@@ -171,7 +171,7 @@ short execcommand(short pflags, char *cmdptr)
       }
 
       /* Optional third argument is the library number */
-      if (sscanf(argptr, "%149s %d", _STR, &libnum) == 1)
+      if (sscanf(argptr, "%1023s %d", _STR, &libnum) == 1)
 	 libnum = LIBRARY;
       else {
 	 if (libnum >= xobjs.numlibs)
@@ -192,7 +192,7 @@ short execcommand(short pflags, char *cmdptr)
 	 loadfontfile("Helvetica");
 	 flags |= FONTOVERRIDE;
       }
-      if (sscanf(argptr, "%149s", _STR) == 1)
+      if (sscanf(argptr, "%1023s", _STR) == 1)
 	 loadfontfile(_STR);
       else
 	 Wprintf("Error in font statement.");
@@ -201,7 +201,7 @@ short execcommand(short pflags, char *cmdptr)
    /* load extra colors */
 
    else if (!strcmp(cmdptr, "color")) {
-      sscanf(argptr, "%249s", _STR2);
+      sscanf(argptr, "%1023s", _STR2);
       addnewcolorentry(xc_alloccolor(_STR2));
    }
 
@@ -215,7 +215,7 @@ short execcommand(short pflags, char *cmdptr)
 	 default_keybindings();
          flags |= KEYOVERRIDE;
       }
-      if ((args = sscanf(argptr, "%149s", _STR)) == 1) {
+      if ((args = sscanf(argptr, "%1023s", _STR)) == 1) {
 	 char *binding;
 	 int func = -1, keywstate;
 	 keywstate = string_to_key(_STR);
@@ -248,7 +248,7 @@ short execcommand(short pflags, char *cmdptr)
 	 default_keybindings();
          flags |= KEYOVERRIDE;
       }
-      sscanf(argptr, "%149s %249s", _STR, _STR2);
+      sscanf(argptr, "%1023s %1023s", _STR, _STR2);
       remove_keybinding(areawin->area, _STR, _STR2);
    }
 
@@ -437,7 +437,7 @@ void execscript()
 {
    FILE *fd;
 
-   xc_tilde_expand(_STR2, 249);
+   xc_tilde_expand(_STR2, STRSIZE - 1);
    if ((fd = fopen(_STR2, "r")) != NULL) readcommand(0, fd);
    else {
       Wprintf("Failed to open script file \"%s\"\n", _STR2);
@@ -458,7 +458,7 @@ void loadrcfile()
 
    /* try first in current directory, then look in user's home directory */
 
-   xc_tilde_expand(_STR2, 249);
+   xc_tilde_expand(_STR2, STRSIZE - 1);
    if ((fd = fopen(_STR2, "r")) == NULL) {
       if (userdir != NULL) {
          sprintf(_STR2, "%s/%s", userdir, USER_RC_FILE);

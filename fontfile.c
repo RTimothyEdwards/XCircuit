@@ -36,7 +36,7 @@
 /* Global Variable definitions						   */
 /*-------------------------------------------------------------------------*/
 
-extern char _STR2[250], _STR[150];
+extern char _STR2[STRSIZE], _STR[STRSIZE];
 
 extern short fontcount;
 extern fontinfo *fonts;
@@ -67,7 +67,7 @@ FILE *findfontfile(char *fontname)
    /* Add subdirectory "fonts".  We will try both with and	*/
    /* without the subdirectory.					*/
 
-   sprintf(_STR, "fonts/%s", fontname);
+   snprintf(_STR, STRSIZE, "fonts/%s", fontname);
 
    /* change string to all lowercase and remove dashes */
 

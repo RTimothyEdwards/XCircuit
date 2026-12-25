@@ -946,16 +946,19 @@ if test "x$xc_with_tcl" != "x" ; then
 
 fi
 
-dnl Disable the ASG (automatic schematic generation) package.  Disabled by default.
+dnl Disable the ASG (automatic schematic generation) package.  Enabled by default.
 AC_ARG_ENABLE(asg,
-[ --enable-asg		enable support for Automatic Schematic Generation], [
+[  --disable-asg           disable support for Automatic Schematic Generation],,
+[enable_asg=yes])
+
+if test "x${enable_asg}" != "xno" ; then
   AC_DEFINE(ASG)
   AC_DEFINE(CONFIGURED)
   SUBDIRS="asg spiceparser"
   dnl Object files to link into the final executable or shared object
   dnl These must be in the correct order!
-     SUBLIB="asg/libasg.a spiceparser/libspiceparser.a"
-],)
+     SUBLIB="spiceparser/libspiceparser.a asg/libasg.a"
+fi
 
 dnl Disable LGF (analog/diglog) file support.  Enabled by default.
 AC_ARG_ENABLE(lgf,

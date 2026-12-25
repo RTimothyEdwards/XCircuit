@@ -49,7 +49,7 @@ extern XCWindowData *areawin;
 #ifndef TCL_WRAPPER
 extern Widget     menuwidgets[];
 #endif
-extern char _STR[150];
+extern char _STR[STRSIZE];
 
 /*----------------------------------------------------------------------*/
 /* The following u_char array matches parameterization types to element	*/

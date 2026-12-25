@@ -40,8 +40,8 @@
 /* External Variable definitions					*/
 /*----------------------------------------------------------------------*/
 
-extern char	 _STR2[250];
-extern char	 _STR[150];          /* Generic multipurpose string */
+extern char	 _STR2[STRSIZE];
+extern char	 _STR[STRSIZE];          /* Generic multipurpose string */
 extern xcWidget	 top;
 extern Display   *dpy;
 extern Globaldata xobjs;
@@ -771,6 +771,7 @@ int createlibrary(Boolean force)
    /* char libstring[20]; (jdk) */
    int libnum;
    objectptr newlibobj;
+   char command[128];
 
    /* If there's an empty library, return its number */
    if ((!force) && (libnum = findemptylib()) >= 0) return (libnum + LIBRARY);
@@ -795,8 +796,8 @@ int createlibrary(Boolean force)
    xobjs.userlibs[libnum - LIBRARY].number = 0;
    xobjs.userlibs[libnum - LIBRARY].instlist = NULL;
 
-   sprintf(_STR2, "xcircuit::newlibrarybutton \"%s\"", newlibobj->name);
-   Tcl_Eval(xcinterp, _STR2);
+   sprintf(command, "xcircuit::newlibrarybutton \"%s\"", newlibobj->name);
+   Tcl_Eval(xcinterp, command);
 
    /* Update the library directory to include the new page */
 
@@ -812,13 +813,13 @@ int createlibrary(Boolean force)
 
 void makepagebutton()
 {
-  /* xcWidget pagemenu, newbutton; (jdk) */
-  /* char pagestring[10]; (jdk) */
+   char command[64];
 
    /* make new entry in the menu */
 
-   sprintf(_STR2, "newpagebutton \"Page %d\"", xobjs.pages);
-   Tcl_Eval(xcinterp, _STR2);
+   sprintf(command, "xcircuit::newpagebutton \"Page %d\" %d", xobjs.pages,
+		xobjs.pages);
+   Tcl_Eval(xcinterp, command);
 
    /* Update the page directory */
 
@@ -833,17 +834,19 @@ void makepagebutton()
 
 void renamepage(short pagenumber)
 {
-   objinstptr thisinst = xobjs.pagelist[pagenumber]->pageinst;
-   char *pname, *plabel;
+   objinstptr thisinst;
+   Tcl_Obj *command[3];
 
-   if ((pagenumber >= 0) && (pagenumber < xobjs.pages - 1) &&
-	    (thisinst != NULL)) {
-      plabel = thisinst->thisobject->name;
-      pname = (char *)malloc(36 + strlen(plabel));
-      sprintf(pname, "catch {xcircuit::renamepage %d {%s}}", pagenumber + 1, plabel);
-      Tcl_Eval(xcinterp, pname);
-      free(pname);
-   }
+   if ((pagenumber < 0) || (pagenumber >= xobjs.pages)) return;
+   thisinst = xobjs.pagelist[pagenumber]->pageinst;
+   if (thisinst == NULL) return;
+
+   /* Pass the name as an object, as it may contain any character */
+
+   command[0] = Tcl_NewStringObj("xcircuit::renamepage", -1);
+   command[1] = Tcl_NewIntObj(pagenumber + 1);
+   command[2] = Tcl_NewStringObj(thisinst->thisobject->name, -1);
+   EvalCatch(3, command);
 }
 
 /*--------------------------------------------------------------*/

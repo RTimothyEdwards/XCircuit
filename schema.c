@@ -50,8 +50,8 @@ extern Globaldata xobjs;
 extern XCWindowData *areawin;
 extern xcWidget     menuwidgets[];
 extern xcWidget	  netbutton;
-extern char	  _STR[150];
-extern char	  _STR2[250];
+extern char	  _STR[STRSIZE];
+extern char	  _STR2[STRSIZE];
 extern colorindex *colorlist;
 
 /*-------------------------------------------------------------------------*/
@@ -587,11 +587,47 @@ int findpageobj(objectptr pobj)
 }
 
 /*------------------------------------------------------*/
+/* Find the secondary schematics of a primary schematic	*/
+/* "pageno" is -1 to get the first one, and is updated	*/
+/* to get the next one.  Returns NULL if there are no	*/
+/* more.						*/
+/*------------------------------------------------------*/
+
+objectptr next_secondary(objectptr pschem, int *pageno)
+{
+   objinstptr pinst;
+
+   if (pschem->schemtype != PRIMARY) return NULL;
+
+   for ((*pageno)++; *pageno < xobjs.pages; (*pageno)++) {
+      pinst = xobjs.pagelist[*pageno]->pageinst;
+      if ((pinst != NULL) && (pinst->thisobject->schemtype == SECONDARY) &&
+		(pinst->thisobject->symschem == pschem))
+	 return pinst->thisobject;
+   }
+   return NULL;
+}
+
+/*------------------------------------------------------*/
+/* Test if a page has any secondary schematics		*/
+/*------------------------------------------------------*/
+
+Boolean has_secondary(objectptr pageobj)
+{
+   int pageno = -1;
+
+   return (next_secondary(pageobj, &pageno) != NULL) ? TRUE : FALSE;
+}
+
+/*------------------------------------------------------*/
 /* Enumerate all of the pages which are subschematics   */
 /* of "toppage" and return the result in the list	*/
 /* passed as a pointer.  The list is assumed to be	*/
 /* already allocated, and equal to the total number of	*/
 /* pages (xobjs.pages).					*/
+/*							*/
+/* Secondary schematics are included with their primary	*/
+/* schematic, and the other way around.			*/
 /*							*/
 /* Avoid possible recursion problems by limiting the	*/
 /* number of recursion levels.  Presumably no circuit	*/
@@ -612,8 +648,29 @@ int findsubschems(int toppage, objectptr cschem, int level, short *pagelist,
 	Boolean dolinks)
 {
    genericptr *cgen;
+   objectptr pschem;
 
    if (level == HIERARCHY_LIMIT) return -1;	/* sanity check */
+
+   pschem = (cschem->schemtype == SECONDARY) ? cschem->symschem : cschem;
+
+   if ((cschem->schemtype == SECONDARY) && (level == 0)) {
+      /* Start from the primary schematic instead */
+      int pageno = findpageobj(pschem);
+
+      if (pageno >= 0) pagelist[pageno]++;
+      return findsubschems(toppage, pschem, level, pagelist, dolinks);
+   }
+   else if (cschem->schemtype == PRIMARY) {
+      int pageno = -1;
+      objectptr sheet;
+
+      while ((sheet = next_secondary(cschem, &pageno)) != NULL) {
+	 pagelist[pageno]++;
+	 if (findsubschems(toppage, sheet, level + 1, pagelist, dolinks) == -1)
+	    return -1;
+      }
+   }
 
    for (cgen = cschem->plist; cgen < cschem->plist + cschem->parts; cgen++) {
       if (IS_OBJINST(*cgen)) {
@@ -648,7 +705,7 @@ int findsubschems(int toppage, objectptr cschem, int level, short *pagelist,
 	    /* of the schematic, but this cannot be a functional part of */
 	    /* the schematic circuit!					 */
 	    
-	    if (cobj->symschem != cschem) {
+	    if (cobj->symschem != pschem) {
 	       if (findsubschems(toppage, cobj->symschem,
 				level + 1, pagelist, dolinks) == -1)
 		  return -1;
@@ -668,41 +725,35 @@ int findsubschems(int toppage, objectptr cschem, int level, short *pagelist,
 /* Recursively find all sub-circuits associated with	*/
 /* the top-level circuit.  For each schematic that does	*/
 /* not have a valid filename, set the filename equal to	*/
-/* the filename of the "toppage" schematic.		*/
+/* the filename of the "toppage" schematic.  That may	*/
+/* be a secondary schematic, in which case the primary	*/
+/* schematic and everything below it gets the filename.	*/
 /*------------------------------------------------------*/
 
 void collectsubschems(int toppage)
 {
-   int loctop;
    objectptr cschem;
    short *pagelist, pageno;
    Pagedata *curpage;
 
-   loctop = toppage;
-   curpage = xobjs.pagelist[loctop];
+   curpage = xobjs.pagelist[toppage];
    if (curpage->pageinst == NULL) return;
    cschem = curpage->pageinst->thisobject;
-   if (cschem->schemtype == SECONDARY) {
-      cschem = cschem->symschem;
-      loctop = is_page(cschem);
-      if (loctop < 0) return;
-      curpage = xobjs.pagelist[loctop];
-   }
 
    pagelist = (short *)malloc(xobjs.pages * sizeof(short));
 
    for (pageno = 0; pageno < xobjs.pages; pageno++)
       pagelist[pageno] = 0;
 
-   findsubschems(loctop, cschem, 0, pagelist, FALSE);
+   findsubschems(toppage, cschem, 0, pagelist, FALSE);
 
    for (pageno = 0; pageno < xobjs.pages; pageno++) {
-      if (pageno == loctop) continue;
+      if (pageno == toppage) continue;
       if (pagelist[pageno] > 0) {
 	 if (xobjs.pagelist[pageno]->filename != NULL)
 	    free(xobjs.pagelist[pageno]->filename);
 	 xobjs.pagelist[pageno]->filename =
-	    strdup(xobjs.pagelist[loctop]->filename);
+	    strdup(curpage->filename);
       }
    } 
    free((char *)pagelist);
@@ -986,8 +1037,23 @@ void swapschem(int allow_create, int libnum, char *fullname)
       /* If symschem matches the last entry on the push stack, then we	*/
       /* pop; otherwise, we push.					*/
 
-      if (areawin->stack && areawin->stack->thisinst->thisobject
-			== topobject->symschem) {
+      objectptr swapobj = topobject->symschem;
+      objectptr stackobj = (areawin->stack) ?
+			areawin->stack->thisinst->thisobject : NULL;
+
+      /* From a secondary schematic, go to the symbol of the primary */
+
+      if (topobject->schemtype == SECONDARY) {
+	 swapobj = swapobj->symschem;
+	 if (swapobj == NULL) {
+	    Wprintf("The primary schematic does not have a symbol.");
+	    return;
+	 }
+      }
+
+      if (stackobj && ((stackobj == swapobj) || ((topobject->schemtype != SECONDARY)
+		&& (stackobj->schemtype == SECONDARY) &&
+		(stackobj->symschem == swapobj)))) {
 	 topobject->viewscale = areawin->vscale;
 	 topobject->pcorner = areawin->pcorner;
 	 areawin->topinstance = areawin->stack->thisinst;
@@ -1003,7 +1069,7 @@ void swapschem(int allow_create, int libnum, char *fullname)
 	 for (p = 0; p < xobjs.pages; p++) {
 	    syminst = xobjs.pagelist[p]->pageinst;
 	    if (syminst != NULL)
-	       if (syminst->thisobject == topobject->symschem)
+	       if (syminst->thisobject == swapobj)
 		  break;
 	 }
 	 if (p == xobjs.pages) {
@@ -1015,7 +1081,7 @@ void swapschem(int allow_create, int libnum, char *fullname)
 	       for (symlist = xobjs.userlibs[p].instlist; symlist != NULL;
 			symlist = symlist->next) {
 	          syminst = symlist->thisinst;
-	          if (syminst->thisobject == topobject->symschem &&
+	          if (syminst->thisobject == swapobj &&
 			symlist->virtual == FALSE)
 		     break;
 	       }
@@ -1095,6 +1161,17 @@ void schemdisassoc()
 {
    if (eventmode != NORMAL) {
       Wprintf("Cannot disassociate schematics in this mode");
+   }
+   else if (topobject->symschem == NULL) {
+      Wprintf("Nothing is associated with this object.");
+   }
+   else if (topobject->schemtype == SECONDARY) {
+      /* The primary schematic is associated with its symbol, not this one */
+      destroynets(topobject);
+      topobject->schemtype = PRIMARY;
+      topobject->symschem = NULL;
+      setsymschem();
+      Wprintf("Page is no longer a secondary schematic.");
    }
    else {
       topobject->symschem->symschem = NULL;

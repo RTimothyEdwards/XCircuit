@@ -94,8 +94,8 @@ typedef struct scanner_sect_st
   card_t *cp;
   deck_t *dp,*dhead;
   int eolstring;         /* got = [space] EOLINE */
-  char lbuf[512];         /* line buffer */
-  char eoline[512];       /* continue buffer */
+  char lbuf[16384];       /* line buffer */
+  char eoline[16384];     /* continue buffer */
   int line_cont;
 }scanner_sect_t;
 

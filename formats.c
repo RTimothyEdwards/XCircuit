@@ -40,7 +40,7 @@
 /* External Variable definitions                                          */
 /*------------------------------------------------------------------------*/
 
-extern char _STR[150];
+extern char _STR[STRSIZE];
 extern Globaldata xobjs;
 extern XCWindowData *areawin;
 extern Display *dpy;
@@ -57,14 +57,14 @@ extern Display *dpy;
 void loadlgf(int mode)
 {
    FILE *ps;
-   char inname[150], temp[500], *pdchar;
+   char inname[STRSIZE + 8], temp[500], *pdchar;
    char **signals;
    short *signets;
    objectptr *libobj;
    genericptr *iolabel;
    int i, sigs;
 
-   sscanf(_STR, "%149s", inname);
+   sscanf(_STR, "%1023s", inname);
 
    ps = fopen(inname, "r");
    if (ps == NULL) {
@@ -534,7 +534,7 @@ void loadlgf(int mode)
 
 void loadmat4(caddr_t nullval)
 {
-   char inname[150], *temp, *buffer, keyword[30], percentc, *pdchar;
+   char inname[STRSIZE + 8], *temp, *buffer, keyword[30], percentc, *pdchar;
    int bufsize = 256;
    short curcolor = DEFAULTCOLOR;
    char colorstr[100][5];
@@ -542,7 +542,7 @@ void loadmat4(caddr_t nullval)
    float curwidth = 1.0;
    int tmpstyle = UNCLOSED;
 
-   sscanf(_STR, "%149s", inname);
+   sscanf(_STR, "%1023s", inname);
 
    ps = fopen(inname, "r");
    if (ps == NULL) {
@@ -561,7 +561,7 @@ void loadmat4(caddr_t nullval)
    /* Keep same filename---overwriting file is end-user's own risk */
 
    if ((pdchar = strstr(_STR, ".ps")) != NULL) *pdchar = '\0';
-   sprintf(topobject->name, "%s", _STR);
+   sprintf(topobject->name, "%.79s", _STR);
    Wprintf("Loaded file: %s", inname);
    renamepage(areawin->page);
    printname(topobject);

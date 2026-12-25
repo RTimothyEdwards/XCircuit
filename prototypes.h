@@ -34,6 +34,7 @@ extern void xctk_draglscroll(ClientData, XEvent *);
 extern void xctk_dragfilebox(ClientData, XEvent *);
 extern void tcl_stdflush(FILE *);
 extern void tcl_printf(FILE *, const char *, ...);
+extern void EvalCatch(int, Tcl_Obj *objv[]);
 extern int XcTagCallback(Tcl_Interp *, int, Tcl_Obj *CONST objv[]);
 extern Tcl_Obj *evaluate_raw(objectptr, oparamptr, objinstptr, int *);
 extern char *TCL_to_PS(char *);
@@ -262,6 +263,7 @@ extern int lookdirectory(char *, int);
 
 #ifdef ASG
 extern void importspice(void);
+extern Boolean importspicefile(char *);
 #endif
 
 extern char *ridnewline(char *);
@@ -432,6 +434,7 @@ extern void singlebbox(genericptr *);
 extern void calcbboxselect(void);
 extern void calcbboxvalues(objinstptr, genericptr *);
 extern void centerview(objinstptr);
+extern void rescaleview(objinstptr, int, int);
 extern void refresh(xcWidget, caddr_t, caddr_t);
 extern void zoomview(xcWidget, caddr_t, caddr_t);
 extern void UDrawSimpleLine(XPoint *, XPoint *);
@@ -663,6 +666,7 @@ extern labelptr NetToLabel(int, objectptr);
 extern void NameToPosition(objinstptr, labelptr, XPoint *);
 extern XPoint *NetToPosition(int, objectptr);
 extern int getsubnet(int, objectptr);
+extern int tracesheet(int, Boolean);
 extern void invalidate_netlist(objectptr);
 extern void remove_netlist_element(objectptr, genericptr);
 extern int updatenets(objinstptr, Boolean);
@@ -878,6 +882,9 @@ extern Boolean render_client(XEvent *);
 
 /* from schema.c: */
 
+extern objectptr next_secondary(objectptr, int *);
+extern Boolean has_secondary(objectptr);
+extern char *GetCanonicalName(char *);
 extern objectptr NameToPageObject(char *, objinstptr *, int *);
 extern objectptr NameToObject(char *, objinstptr *, Boolean);
 extern int checkpagename(objectptr);

@@ -1466,7 +1466,7 @@ Optional Features:
   --disable-dependency-tracking
                           speeds up one-time build
   --enable-optimize enable compile-time optimizer flag -O2
- --enable-asg		enable support for Automatic Schematic Generation
+  --disable-asg           disable support for Automatic Schematic Generation
   --disable-lgf           disable support for reading Caltech tools
 			  analog simulator .lgf files
   --disable-focus-fix     disable focus fix for some window managers
@@ -8111,15 +8111,20 @@ fi
 if test ${enable_asg+y}
 then :
   enableval=$enable_asg;
+else case e in #(
+  e) enable_asg=yes ;;
+esac
+fi
+
+
+if test "x${enable_asg}" != "xno" ; then
   printf "%s\n" "#define ASG 1" >>confdefs.h
 
   printf "%s\n" "#define CONFIGURED 1" >>confdefs.h
 
   SUBDIRS="asg spiceparser"
-         SUBLIB="asg/libasg.a spiceparser/libspiceparser.a"
-
+         SUBLIB="spiceparser/libspiceparser.a asg/libasg.a"
 fi
-
 
 # Check whether --enable-lgf was given.
 if test ${enable_lgf+y}

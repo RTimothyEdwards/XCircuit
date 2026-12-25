@@ -68,8 +68,8 @@ extern Display  *dpy;
 
 /*----------------------------------------------------------------------*/
 
-extern char _STR[150];
-extern char _STR2[250];
+extern char _STR[STRSIZE];
+extern char _STR2[STRSIZE];
 extern XCWindowData *areawin;
 extern Globaldata xobjs;
 extern Boolean load_in_progress;
@@ -87,6 +87,15 @@ typedef struct _flatindex {
 } flatindex;	/* count for labeling devices in a flattened file */
 
 flatindex *flatrecord = NULL;
+
+/* Nets being traced from sheet to sheet of a schematic (see tracesheet()) */
+
+static objectptr trace_primary = NULL;	/* schematic, or NULL if not valid  */
+static objectptr trace_sheet = NULL;	/* sheet having the selection below */
+static int *trace_nets = NULL;		/* net numbers being traced	    */
+static int trace_numnets = 0;
+static short *trace_select = NULL;	/* selection made by tracesheet()   */
+static int trace_selects = 0;
 
 static char *spice_devname = "X";   /* SPICE subcircuit device name */
 Boolean spice_end = True;	    /* whether or not to write a .end statement */
@@ -462,6 +471,7 @@ void destroynets(objectptr thisobject)
    freetemplabels(pschem);
    freenets(pschem);
    freeglobals();
+   trace_primary = NULL;	/* Net numbers being traced are now invalid */
 }
 
 /*----------------------------------------------------------------------*/
@@ -3475,34 +3485,38 @@ void genprefixlist(objectptr cschem, slistptr *modelist)
    objinstptr cinst;
    stringpart *strptr;
    slistptr modeptr;
+   objectptr sheet;
+   int pageno = -1;
 
-   for (pgen = cschem->plist; pgen < cschem->plist + cschem->parts; pgen++) {
-      if (IS_LABEL(*pgen)) {
-	 plabel = TOLABEL(pgen);
-         if (plabel->pin == INFO) {
+   for (sheet = cschem; sheet != NULL; sheet = next_secondary(cschem, &pageno)) {
+      for (pgen = sheet->plist; pgen < sheet->plist + sheet->parts; pgen++) {
+	 if (IS_LABEL(*pgen)) {
+	    plabel = TOLABEL(pgen);
+            if (plabel->pin == INFO) {
 
-	    strptr = findtextinstring(":", &locpos, plabel->string, cinst);
-	    if (locpos <= 0 || strptr == NULL)
-	       continue;  /* null after netlist type designator, don't count */
+	       strptr = findtextinstring(":", &locpos, plabel->string, cinst);
+	       if (locpos <= 0 || strptr == NULL)
+		  continue;  /* null after netlist type designator, don't count */
 
-	    for (modeptr = *modelist; modeptr; modeptr = modeptr->next)
-	       if (!strncmp(modeptr->alias, strptr->data.string, locpos))
-		  break;
+	       for (modeptr = *modelist; modeptr; modeptr = modeptr->next)
+		  if (!strncmp(modeptr->alias, strptr->data.string, locpos))
+		     break;
 
-	    if (modeptr == NULL) {	/* Mode has not been enumerated */
-	       modeptr = (slistptr)malloc(sizeof(stringlist));
-	       modeptr->alias = (char *)malloc(locpos + 1);
-	       strncpy(modeptr->alias, strptr->data.string, locpos);
-	       modeptr->next = *modelist;
-	       *modelist = modeptr;
- 	    }
+	       if (modeptr == NULL) {	/* Mode has not been enumerated */
+		  modeptr = (slistptr)malloc(sizeof(stringlist));
+		  modeptr->alias = (char *)malloc(locpos + 1);
+		  strncpy(modeptr->alias, strptr->data.string, locpos);
+		  modeptr->next = *modelist;
+		  *modelist = modeptr;
+ 	       }
+	    }
 	 }
-      }
-      else if (IS_OBJINST(*pgen)) {
-	 cinst = TOOBJINST(pgen);
-	 genprefixlist(cinst->thisobject, modelist);
-	 if (cinst->thisobject->symschem != NULL)
-	    genprefixlist(cinst->thisobject->symschem, modelist);
+	 else if (IS_OBJINST(*pgen)) {
+	    cinst = TOOBJINST(pgen);
+	    genprefixlist(cinst->thisobject, modelist);
+	    if (cinst->thisobject->symschem != NULL)
+	       genprefixlist(cinst->thisobject->symschem, modelist);
+	 }
       }
    }
 }
@@ -3667,6 +3681,7 @@ char *parsepininfo(objinstptr cinst, char *mode, int pidx)
 			   while (*fnsh != ' ' && *fnsh != '\0') fnsh++;
 			   sout = malloc(fnsh - strt + 1);
 			   strncpy(sout, strt, fnsh - strt);
+			   sout[fnsh - strt] = '\0';
 			   return sout;
 			}
 			count++;
@@ -3859,14 +3874,15 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 		     fnsh = strt + 1;
 		     while (*fnsh != '\0' && !isspace(*fnsh) && *fnsh != '"')
 			fnsh++; 
+		     if (fnsh - strt >= STRSIZE) fnsh = strt + STRSIZE - 1;
 		     strncpy(_STR, strt, (int)(fnsh - strt));
 		     _STR[(int)(fnsh - strt)] = '\0';
 		     free(snew);
 		     i = slen;
 
 		     /* Do variable and tilde expansion on the filename */
-		     xc_tilde_expand(_STR, 149);
-		     xc_variable_expand(_STR, 149);
+		     xc_tilde_expand(_STR, STRSIZE - 1);
+		     xc_variable_expand(_STR, STRSIZE - 1);
 
 		     /* Check if this file has been included already */
 		     if (include_once) {
@@ -5442,6 +5458,7 @@ void writenet(objectptr thisobject, char *mode, char *suffix)
 {
    objectptr cschem;
    objinstptr thisinst;
+   int pageno;
    char filename[100];
    char *prefix, *cpos, *locmode = mode, *stsave = NULL;
    FILE *fp;
@@ -5457,10 +5474,11 @@ void writenet(objectptr thisobject, char *mode, char *suffix)
 
    /* Update the netlist if this has not been done */
 
-   if (NameToPageObject(cschem->name, &thisinst, NULL) == NULL) {
+   if ((pageno = is_page(cschem)) < 0) {
       Wprintf("Not a schematic. . . cannot generate output!\n");
       return;
    }
+   thisinst = xobjs.pagelist[pageno]->pageinst;
    if (updatenets(thisinst, FALSE) <= 0) {
       Wprintf("No file written!");
       return;
@@ -6358,7 +6376,8 @@ int cleartraversed_level(objectptr cschem, int level)
 {
    genericptr *cgen;
    objinstptr cinst;
-   objectptr callobj, pschem;
+   objectptr callobj, pschem, sheet;
+   int pageno = -1;
 
    /* Always call on the primary schematic */
    pschem = (cschem->schemtype == SECONDARY) ? cschem->symschem : cschem;
@@ -6369,24 +6388,26 @@ int cleartraversed_level(objectptr cschem, int level)
 
    if (level == HIERARCHY_LIMIT) return -1;
 
-   for (cgen = pschem->plist; cgen < pschem->plist + pschem->parts; cgen++) {
-      if (IS_OBJINST(*cgen)) {
- 	 cinst = TOOBJINST(cgen);
+   for (sheet = pschem; sheet != NULL; sheet = next_secondary(pschem, &pageno)) {
+      for (cgen = sheet->plist; cgen < sheet->plist + sheet->parts; cgen++) {
+	 if (IS_OBJINST(*cgen)) {
+	    cinst = TOOBJINST(cgen);
 
-	 if (cinst->thisobject->symschem != NULL)
-	    callobj = cinst->thisobject->symschem;
-	 else
-	    callobj = cinst->thisobject;
+	    if (cinst->thisobject->symschem != NULL)
+	       callobj = cinst->thisobject->symschem;
+	    else
+	       callobj = cinst->thisobject;
 	
-	 /* Don't infinitely recurse if object is on its own schematic	  */
-	 /* However, we need to take a stab at more subtle recursion, too */
+	    /* Don't infinitely recurse if object is on its own schematic    */
+	    /* However, we need to take a stab at more subtle recursion, too */
 
-	 if (callobj != pschem)
-	    if (cleartraversed_level(callobj, level + 1) == -1)
-	       return -1;
+	    if (callobj != pschem)
+	       if (cleartraversed_level(callobj, level + 1) == -1)
+		  return -1;
+	 }
       }
+      pschem->traversed = False;
    }
-   pschem->traversed = False;
 
    return 0;
 }
@@ -6408,7 +6429,8 @@ int checkvalid(objectptr cschem)
 {
    genericptr *cgen;
    objinstptr cinst;
-   objectptr callobj, pschem;
+   objectptr callobj, pschem, sheet;
+   int pageno = -1;
 
    /* If the object has been declared a non-network object, ignore it */
    if (cschem->schemtype == NONETWORK) return 0;
@@ -6423,31 +6445,33 @@ int checkvalid(objectptr cschem)
    /* Use the parts list of the object, not the calls, because calls */
    /* may have been removed.						*/
 
-   for (cgen = pschem->plist; cgen < pschem->plist + pschem->parts; cgen++) {
-      if (IS_OBJINST(*cgen)) {
- 	 cinst = TOOBJINST(cgen);
+   for (sheet = pschem; sheet != NULL; sheet = next_secondary(pschem, &pageno)) {
+      for (cgen = sheet->plist; cgen < sheet->plist + sheet->parts; cgen++) {
+	 if (IS_OBJINST(*cgen)) {
+ 	    cinst = TOOBJINST(cgen);
 
-	 if (cinst->thisobject->symschem != NULL)
-	    callobj = cinst->thisobject->symschem;
-	 else
-	    callobj = cinst->thisobject;
+	    if (cinst->thisobject->symschem != NULL)
+	       callobj = cinst->thisobject->symschem;
+	    else
+	       callobj = cinst->thisobject;
 	
-	 /* Don't infinitely recurse if object is on its own schematic	  */
+	    /* Don't infinitely recurse if object is on its own schematic	*/
 
-	 if (callobj == pschem) continue;
+	    if (callobj == pschem) continue;
 
-	 /* If there is a symbol, don't check its parts, but check if 	*/
-	 /* its netlist has been checkvalid.				*/
+	    /* If there is a symbol, don't check its parts, but check if its	*/
+	    /* netlist has been checkvalid.					*/
 
-	 if ((cinst->thisobject->symschem != NULL) &&
-		(cinst->thisobject->labels == NULL) &&
-		(cinst->thisobject->polygons == NULL) &&
-		(cinst->thisobject->valid == False))
-	    return -1;
+	    if ((cinst->thisobject->symschem != NULL) &&
+			(cinst->thisobject->labels == NULL) &&
+			(cinst->thisobject->polygons == NULL) &&
+			(cinst->thisobject->valid == False))
+	       return -1;
 	       
-	 /* Recursive call on subschematic */
-	 if (checkvalid(callobj) == -1)
-	    return -1;
+	    /* Recursive call on subschematic */
+	    if (checkvalid(callobj) == -1)
+	       return -1;
+         }
       }
    }
    return 0;	/* All subnetlists and own netlist are valid */
@@ -6513,7 +6537,8 @@ void freenets(objectptr cschem)
    PortlistPtr ports, pptr;
    genericptr *cgen;
    objinstptr cinst;
-   objectptr callobj;
+   objectptr callobj, sheet;
+   int pageno = -1;
 	
    /* Recursively call freenets() on all subobjects, a la gennetlist()  */
    /* Use the parts list of the object, not the calls, because calls */
@@ -6521,21 +6546,23 @@ void freenets(objectptr cschem)
 
    if (cschem->schemtype == PRIMARY || cschem->schemtype == SECONDARY ||
 		(cschem->schemtype == SYMBOL && cschem->symschem == NULL)) {
-      for (cgen = cschem->plist; cgen < cschem->plist + cschem->parts; cgen++) {
-         if (IS_OBJINST(*cgen)) {
+      for (sheet = cschem; sheet != NULL; sheet = next_secondary(cschem, &pageno)) {
+         for (cgen = sheet->plist; cgen < sheet->plist + sheet->parts; cgen++) {
+	    if (IS_OBJINST(*cgen)) {
 
- 	    cinst = TOOBJINST(cgen);
-	    if (cinst->thisobject->symschem != NULL)
-	       callobj = cinst->thisobject->symschem;
-	    else
-	       callobj = cinst->thisobject;
+ 	       cinst = TOOBJINST(cgen);
+	       if (cinst->thisobject->symschem != NULL)
+	          callobj = cinst->thisobject->symschem;
+	       else
+	          callobj = cinst->thisobject;
 	
-	    /* Don't infinitely recurse if object is on its own schematic */
-	    if (callobj != cschem) freenets(callobj);
+	       /* Don't infinitely recurse if object is on its own schematic */
+	       if (callobj != cschem) freenets(callobj);
 
-	    /* Also free the netlist of any associated symbol */
-	    if (cinst->thisobject->symschem != NULL) freenets(cinst->thisobject);
-	 }
+	       /* Also free the netlist of any associated symbol */
+	       if (cinst->thisobject->symschem != NULL) freenets(cinst->thisobject);
+	    }
+         }
       }
    }
 
@@ -6671,3 +6698,371 @@ void free_included()
 }
 
 /*-------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------*/
+/* Routines for moving between the sheets (pages) of a schematic, and	*/
+/* for tracing nets from one sheet to another.				*/
+/*----------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------*/
+/* Add the net or nets of a netlist element to the list of traced nets.	*/
+/*----------------------------------------------------------------------*/
+
+static void add_trace_nets(Genericlist *netlist)
+{
+    int i, lbus = 0, netid;
+
+    do {
+	netid = (netlist->subnets == 0) ? netlist->net.id :
+		(netlist->net.list + lbus)->netid;
+	for (i = 0; i < trace_numnets; i++)
+	    if (trace_nets[i] == netid) break;
+	if (i == trace_numnets) {
+	    trace_nets = (int *)realloc(trace_nets,
+			(trace_numnets + 1) * sizeof(int));
+	    trace_nets[trace_numnets++] = netid;
+	}
+    } while (++lbus < netlist->subnets);
+}
+
+/*----------------------------------------------------------------------*/
+/* Add the nets of all wires and labels at a point of the current page.	*/
+/* This does not use pointtonet(), which would merge the nets of wires	*/
+/* crossing at that point.						*/
+/*----------------------------------------------------------------------*/
+
+static void add_trace_point(objectptr pschem, XPoint *testpoint)
+{
+    PolylistPtr plist;
+    LabellistPtr llist;
+    XPoint *tpt;
+    int i;
+
+    for (llist = pschem->labels; llist != NULL; llist = llist->next)
+	if ((llist->cschem == topobject) &&
+		proximity(&(llist->label->position), testpoint))
+	    add_trace_nets((Genericlist *)llist);
+
+    for (plist = pschem->polygons; plist != NULL; plist = plist->next) {
+	if (plist->cschem != topobject) continue;
+	for (i = 0; i < EndPoint(plist->poly->number); i++) {
+	    tpt = plist->poly->points + i;
+	    if (onsegment(tpt, tpt + NextPoint(plist->poly->number),
+			testpoint)) {
+		add_trace_nets((Genericlist *)plist);
+		break;
+	    }
+	}
+    }
+}
+
+/*----------------------------------------------------------------------*/
+/* Check if a net number is in the list of traced nets.			*/
+/*----------------------------------------------------------------------*/
+
+static Boolean is_traced(int netid)
+{
+    int i;
+
+    for (i = 0; i < trace_numnets; i++)
+	if (trace_nets[i] == netid) return TRUE;
+    return FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Check if a netlist element belongs to any one of the traced nets.	*/
+/*----------------------------------------------------------------------*/
+
+static Boolean has_traced(Genericlist *netlist)
+{
+    int lbus;
+
+    if (netlist->subnets == 0) return is_traced(netlist->net.id);
+    for (lbus = 0; lbus < netlist->subnets; lbus++)
+	if (is_traced((netlist->net.list + lbus)->netid)) return TRUE;
+    return FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Check if an instance has a pin on any one of the traced nets.	*/
+/*----------------------------------------------------------------------*/
+
+static Boolean has_traced_port(CalllistPtr calls)
+{
+    PortlistPtr ports;
+
+    for (ports = calls->ports; ports != NULL; ports = ports->next)
+	if (is_traced(ports->netid)) return TRUE;
+    return FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Check if any part of the traced nets is on the indicated sheet.	*/
+/*----------------------------------------------------------------------*/
+
+static Boolean sheet_has_traced(objectptr pschem, objectptr sheet)
+{
+    PolylistPtr plist;
+    LabellistPtr llist;
+    CalllistPtr calls;
+
+    for (plist = pschem->polygons; plist != NULL; plist = plist->next)
+	if ((plist->cschem == sheet) && has_traced((Genericlist *)plist))
+	    return TRUE;
+    for (llist = pschem->labels; llist != NULL; llist = llist->next)
+	if ((llist->cschem == sheet) && has_traced((Genericlist *)llist))
+	    return TRUE;
+    for (calls = pschem->calls; calls != NULL; calls = calls->next)
+	if ((calls->cschem == sheet) && has_traced_port(calls))
+	    return TRUE;
+    return FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Find the nets of the selected wires and labels, and of any selected	*/
+/* symbol that belongs to a single net.  If the selection is the one	*/
+/* made when arriving on this sheet, then continue with the same nets	*/
+/* as before, as some of them may not be on this sheet.			*/
+/* Returns the number of nets.						*/
+/*----------------------------------------------------------------------*/
+
+static int get_trace_nets(objectptr pschem)
+{
+    PolylistPtr plist;
+    LabellistPtr llist;
+    CalllistPtr calls;
+    Genericlist netlist;
+    genericptr egen;
+    int i;
+
+    if ((trace_primary == pschem) && (trace_sheet == topobject) &&
+		(trace_selects == areawin->selects) &&
+		!memcmp(trace_select, areawin->selectlist,
+		trace_selects * sizeof(short)))
+	return trace_numnets;
+
+    trace_primary = NULL;
+    trace_numnets = 0;
+
+    for (i = 0; i < areawin->selects; i++) {
+	egen = *(topobject->plist + *(areawin->selectlist + i));
+	if (IS_POLYGON(egen)) {
+	    for (plist = pschem->polygons; plist != NULL; plist = plist->next)
+		if ((plist->cschem == topobject) &&
+			((genericptr)plist->poly == egen))
+		    add_trace_nets((Genericlist *)plist);
+	}
+	else if (IS_LABEL(egen)) {
+	    for (llist = pschem->labels; llist != NULL; llist = llist->next)
+		if ((llist->cschem == topobject) &&
+			((genericptr)llist->label == egen))
+		    add_trace_nets((Genericlist *)llist);
+	}
+	else if (IS_OBJINST(egen)) {
+	    for (calls = pschem->calls; calls != NULL; calls = calls->next)
+		if ((calls->cschem == topobject) &&
+			((genericptr)calls->callinst == egen))
+		    break;
+	    if ((calls != NULL) && (calls->ports != NULL)) {
+		/* Symbol with one pin, e.g., power or ground */
+		if (calls->ports->next == NULL) {
+		    netlist.subnets = 0;
+		    netlist.net.id = calls->ports->netid;
+		    add_trace_nets(&netlist);
+		}
+	    }
+	    else {
+		/* Symbol without pins, e.g., a circle or dot */
+		add_trace_point(pschem, &(TOOBJINST(&egen)->position));
+	    }
+	}
+    }
+    return trace_numnets;
+}
+
+/*----------------------------------------------------------------------*/
+/* Add an element of the current page to the selection, once only.	*/
+/*----------------------------------------------------------------------*/
+
+static void select_traced(genericptr egen)
+{
+    short *newselect;
+    int i, partno;
+
+    for (partno = 0; partno < topobject->parts; partno++)
+	if (*(topobject->plist + partno) == egen) break;
+    if (partno == topobject->parts) return;	/* e.g., temporary labels */
+
+    for (i = 0; i < areawin->selects; i++)
+	if (*(areawin->selectlist + i) == partno) return;
+
+    newselect = allocselect();
+    *newselect = (short)partno;
+}
+
+/*----------------------------------------------------------------------*/
+/* If no part of the selection is in view, then pan to the first	*/
+/* selected element.							*/
+/*----------------------------------------------------------------------*/
+
+static void view_traced(void)
+{
+    genericptr egen;
+    XPoint pos;
+    float wx, wy;
+    int i, j, npts;
+
+    wx = (float)areawin->width / areawin->vscale;
+    wy = (float)areawin->height / areawin->vscale;
+
+    for (i = areawin->selects - 1; i >= 0; i--) {
+	egen = *(topobject->plist + *(areawin->selectlist + i));
+	npts = IS_POLYGON(egen) ? TOPOLY(&egen)->number : 1;
+	for (j = 0; j < npts; j++) {
+	    if (IS_POLYGON(egen)) pos = TOPOLY(&egen)->points[j];
+	    else if (IS_LABEL(egen)) pos = TOLABEL(&egen)->position;
+	    else pos = TOOBJINST(&egen)->position;
+
+	    if ((pos.x >= areawin->pcorner.x) &&
+			(pos.x <= areawin->pcorner.x + wx) &&
+			(pos.y >= areawin->pcorner.y) &&
+			(pos.y <= areawin->pcorner.y + wy))
+		return;
+	}
+    }
+    if (areawin->selects > 0) {
+	areawin->pcorner.x = (short)(pos.x - wx / 2);
+	areawin->pcorner.y = (short)(pos.y - wy / 2);
+	newmatrix();
+    }
+}
+
+/*----------------------------------------------------------------------*/
+/* Move to the next (dir = 1) or previous (dir = -1) sheet of the	*/
+/* current schematic, in order of page number.  If "trace" is TRUE,	*/
+/* then move to the next or previous sheet containing any one of the	*/
+/* selected nets, and select those nets there.				*/
+/*									*/
+/* Returns the page now being viewed, which is unchanged if there is	*/
+/* no such sheet, or -1 if the request does not apply;  that is, if the	*/
+/* page is not part of a schematic with more than one sheet or, when	*/
+/* tracing, if no net is selected.					*/
+/*----------------------------------------------------------------------*/
+
+int tracesheet(int dir, Boolean trace)
+{
+    objectptr pschem, sheet = NULL;
+    objinstptr pinst;
+    PolylistPtr plist;
+    LabellistPtr llist;
+    CalllistPtr calls;
+    labelptr netlabel;
+    int curpage, pageno;
+    char *netname = NULL;
+
+    if (eventmode != NORMAL_MODE) return -1;
+    if (trace && (areawin->selects == 0)) return -1;
+    if ((curpage = is_page(topobject)) < 0) return -1;
+
+    pschem = (topobject->schemtype == SECONDARY) ? topobject->symschem :
+		topobject;
+    if ((pschem == NULL) || !has_secondary(pschem)) return -1;
+
+    if (trace) {
+	if (updatenets(areawin->topinstance, TRUE) <= 0) return -1;
+	if (get_trace_nets(pschem) == 0) return -1;
+
+	if (trace_numnets == 1) {
+	    netlabel = NetToLabel(trace_nets[0], pschem);
+	    if ((netlabel != NULL) && (netlabel->string->type == FONT_NAME))
+		netname = textprint(netlabel->string, NULL);
+	}
+    }
+
+    for (pageno = curpage + dir; (pageno >= 0) && (pageno < xobjs.pages);
+		pageno += dir) {
+	pinst = xobjs.pagelist[pageno]->pageinst;
+	if (pinst == NULL) continue;
+	sheet = pinst->thisobject;
+	if ((sheet == pschem) || ((sheet->schemtype == SECONDARY) &&
+		(sheet->symschem == pschem)))
+	    if (!trace || sheet_has_traced(pschem, sheet)) break;
+    }
+
+    if ((pageno < 0) || (pageno >= xobjs.pages)) {
+	if (!trace)
+	    Wprintf("This is the %s sheet of the schematic.",
+			(dir > 0) ? "last" : "first");
+	else if (netname != NULL)
+	    Wprintf("Net %s is not on any %s sheet.", netname,
+			(dir > 0) ? "later" : "earlier");
+	else
+	    Wprintf("The selection is not on any %s sheet.",
+			(dir > 0) ? "later" : "earlier");
+	if (netname != NULL) free(netname);
+	return curpage;
+    }
+
+    /* If the schematic was reached from a symbol, then keep the stack,	*/
+    /* so that it is still possible to return to where it was called.	*/
+
+    if (areawin->stack != NULL) {
+	clearselects();
+	topobject->viewscale = areawin->vscale;
+	topobject->pcorner = areawin->pcorner;
+	areawin->topinstance = xobjs.pagelist[pageno]->pageinst;
+	setpage(TRUE);
+    }
+    else if (changepage((short)pageno) < 0) {
+	if (netname != NULL) free(netname);
+	return curpage;
+    }
+
+    if (trace) {
+	for (llist = pschem->labels; llist != NULL; llist = llist->next)
+	    if ((llist->cschem == sheet) && has_traced((Genericlist *)llist))
+		select_traced((genericptr)llist->label);
+	for (plist = pschem->polygons; plist != NULL; plist = plist->next)
+	    if ((plist->cschem == sheet) && has_traced((Genericlist *)plist))
+		select_traced((genericptr)plist->poly);
+
+	/* If the net is only on the pins of symbols (e.g., a ground	*/
+	/* symbol), then select the symbols.				*/
+
+	if (areawin->selects == 0)
+	    for (calls = pschem->calls; calls != NULL; calls = calls->next)
+		if ((calls->cschem == sheet) && has_traced_port(calls))
+		    select_traced((genericptr)calls->callinst);
+
+	/* Remember this selection, to be able to continue from here */
+
+	trace_primary = pschem;
+	trace_sheet = sheet;
+	trace_selects = areawin->selects;
+	trace_select = (short *)realloc(trace_select,
+		(trace_selects + 1) * sizeof(short));
+	if (trace_selects > 0)
+	    memcpy(trace_select, areawin->selectlist,
+			trace_selects * sizeof(short));
+	view_traced();
+
+	/* Without this, undoing the page change would take the selection */
+	/* for elements that had been moved from one page to the other.   */
+
+	if (areawin->selects > 0)
+	    register_for_undo(XCF_Select, UNDO_DONE, areawin->topinstance,
+			areawin->selectlist, areawin->selects);
+    }
+
+    renderbackground();
+    refresh(NULL, NULL, NULL);
+    if (areawin->stack == NULL)
+	togglegrid((u_short)xobjs.pagelist[areawin->page]->coordstyle);
+    setsymschem();
+
+    if (netname != NULL) {
+	Wprintf("Net %s on page %d", netname, pageno + 1);
+	free(netname);
+    }
+    return pageno;
+}

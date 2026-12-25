@@ -78,7 +78,7 @@ int string_to_type(const char *);
 /* External variable declarations                                       */
 /*----------------------------------------------------------------------*/
       
-extern char _STR2[250], _STR[150];
+extern char _STR2[STRSIZE], _STR[STRSIZE];
 extern fontinfo *fonts;
 extern short fontcount;
 extern XCWindowData *areawin;
@@ -919,7 +919,7 @@ static PyObject *xc_load(PyObject *self, PyObject *args)
    if (--pageno < 0) pageno = areawin->page;
    savepage = areawin->page;
 
-   strcpy(_STR2, filename);
+   snprintf(_STR2, STRSIZE, "%s", filename);
    if (savepage != pageno) newpage(pageno);
    startloadfile(-1);
    if (savepage != pageno) newpage(savepage);
@@ -1563,7 +1563,7 @@ static PyObject *xc_library(PyObject *self, PyObject *args)
    else
       libnum += LIBRARY - 1;
 
-   strcpy(_STR, libname);
+   snprintf(_STR, STRSIZE, "%s", libname);
    loadlibrary(libnum);
    return PyInt_FromLong((long)libnum);
 }
@@ -2024,7 +2024,7 @@ void execscript()
 
    flags = 0;
 
-   xc_tilde_expand(_STR2, 249);
+   xc_tilde_expand(_STR2, STRSIZE - 1);
    if ((fd = fopen(_STR2, "r")) != NULL) {
       PyRun_SimpleFile(fd, _STR2);
       refresh(NULL, NULL, NULL);
@@ -2052,7 +2052,7 @@ void loadrcfile()
       
    /* try first in current directory, then look in user's home directory */
       
-   xc_tilde_expand(_STR2, 249);
+   xc_tilde_expand(_STR2, STRSIZE - 1);
    if ((fd = fopen(_STR2, "r")) == NULL) {
       if (userdir != NULL) {
          sprintf(_STR2, "%s/%s", userdir, USER_RC_FILE);

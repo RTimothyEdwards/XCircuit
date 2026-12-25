@@ -442,6 +442,7 @@ static card_t *make_card(scanner_t *scan, char *p1, char *p2, char *p3, char *p4
   
   memcpy(c->str,p1,l1);
   c->str[l1]=0;
+  c->str[l1+1]=0;
   if(l2!=0)
     {
       memcpy(c->str+l1+1,p3,l2);

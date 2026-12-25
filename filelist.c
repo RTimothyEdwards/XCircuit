@@ -78,8 +78,8 @@ extern XCWindowData *areawin;
 extern ApplicationData appdata;
 extern colorindex *colorlist;
 extern short	  popups;     /* total number of popup windows */
-extern char	  _STR2[250];
-extern char	  _STR[150];
+extern char	  _STR2[STRSIZE];
+extern char	  _STR[STRSIZE];
 extern Globaldata xobjs;
 
 Pixmap   flistpix = (Pixmap)NULL;    /* For file-selection widget */
@@ -264,7 +264,7 @@ void findcrashfiles()
    if (cwd == NULL) return;	/* No tmp directory, no tmp files! */
 
    while ((dp = readdir(cwd)) != NULL) {
-      sprintf(_STR, "%s/%s", xobjs.tempdir, dp->d_name);
+      snprintf(_STR, STRSIZE, "%s/%s", xobjs.tempdir, dp->d_name);
       snptr = _STR + strlen(xobjs.tempdir) + 1;
       if (!strncmp(snptr, "XC", 2)) {
 	 char *dotptr = strchr(snptr, '.');
@@ -441,7 +441,7 @@ void listfiles(xcWidget w, popupstruct *okaystruct, caddr_t calldata)
 
 	    /* record the type of file */
 	
-	    sprintf(_STR2, "%s%s", cwdname, dp->d_name); 
+	    snprintf(_STR2, STRSIZE, "%s%s", cwdname, dp->d_name); 
 	    if (stat(_STR2, &statbuf)) continue;
 	    /* if ((statbuf.st_mode & S_IFDIR) != 0) */ // deprecated usage
 	    if (S_ISDIR(statbuf.st_mode))	/* is a directory */
@@ -549,7 +549,7 @@ void newfilelist(xcWidget w, popupstruct *okaystruct)
 #ifdef TCL_WRAPPER
    showlscroll(Tk_NameToWindow(xcinterp, ".filelist.listwin.sb", w), NULL, NULL);
    Tcl_Eval(xcinterp, ".filelist.textent.txt delete 0 end");
-   sprintf(_STR2, ".filelist.textent.txt insert 0 %s", cwdname);
+   snprintf(_STR2, STRSIZE, ".filelist.textent.txt insert 0 %s", cwdname);
    Tcl_Eval(xcinterp, _STR2);
 #else
    showlscroll(XtNameToWidget(xcParent(w), "LScroll"), NULL, NULL);

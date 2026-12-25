@@ -48,7 +48,7 @@
 keybinding *keylist = NULL;
 
 extern Display *dpy;
-extern char  _STR[150], _STR2[250];
+extern char  _STR[STRSIZE], _STR2[STRSIZE];
 extern int pressmode;
 extern XCWindowData *areawin;
 

@@ -49,7 +49,7 @@ extern Globaldata xobjs;
 extern xcWidget   top;
 extern fontinfo *fonts;
 extern short fontcount;
-extern char  _STR[150], _STR2[250];
+extern char  _STR[STRSIZE], _STR2[STRSIZE];
 extern int number_colors;
 extern colorindex *colorlist;
 #if !defined(HAVE_CAIRO)

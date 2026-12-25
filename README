@@ -42,17 +42,12 @@ Compilation/Installation notes:
 			can be separated by explicitly declaring
 			--exec-prefix=DIR, --mandir=DIR, and --libdir=DIR.
 
-   The following option is experimental at present and will be changed to
-   be enabled by default when the package is deemed stable:
+   The following options are probably not worth messing with:
 
-   --enable-asg		Configure XCircuit with the automatic schematic
+   --disable-asg	Configure XCircuit without the automatic schematic
 			generation (ASG) package.  This package allows
 			XCircuit to read SPICE decks and produce schematics
-			from them.  Future functions include reading EDIF
-			netlists (from Verilog and/or VHDL), and automatially
-			routing layouts.
-
-   The following options are probably not worth messing with:
+			from them.  It is enabled by default.
 
    --disable-lgf	Save space by not compiling the compatibility with
 			"analog" and "diglog" .lgf-format files.

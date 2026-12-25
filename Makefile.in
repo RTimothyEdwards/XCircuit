@@ -930,6 +930,11 @@ install-data-local: lib/xcircuit.1
 	( cd lib/$(INTERP_PATH) ; for i in $(STARTUP_FILE); do \
 		$(INSTALL_DATA) $$i $(DESTDIR)$(install_librarydir); \
 	done )
+	@echo "Installing PDK library files"
+	$(mkinstalldirs) $(DESTDIR)$(install_librarydir)/ihp-sg13cmos5l
+	for i in lib/ihp-sg13cmos5l/* ; do \
+		$(INSTALL_DATA) $$i $(DESTDIR)$(install_librarydir)/ihp-sg13cmos5l; \
+	done
 	@echo "Installing .lps font files"
 	$(mkinstalldirs) $(DESTDIR)$(install_librarydir)/fonts
 	for i in $(FONTS_LPS); do \

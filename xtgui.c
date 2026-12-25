@@ -79,8 +79,8 @@ xcWidget   wschema, wsymb, netbutton;
 XtAppContext app;
 Atom wprot, wmprop[2];
 
-extern char _STR2[250];  /* Specifically for text returned from the popup prompt */
-extern char _STR[150];   /* Generic multipurpose string */
+extern char _STR2[STRSIZE];  /* Specifically for text returned from the popup prompt */
+extern char _STR[STRSIZE];   /* Generic multipurpose string */
 extern Display *dpy;
 extern Colormap cmap;
 extern Pixmap STIPPLE[STIPPLES];
@@ -674,7 +674,7 @@ void xcgettext(xcWidget button, popupstruct *callstruct, caddr_t calldata)
       /* in string rather than a file name, and take appropriate action.      */
 
       if (callstruct->filew != NULL) {
-         if (lookdirectory(_STR2, 249)) {
+         if (lookdirectory(_STR2, STRSIZE - 2)) {
 	    newfilelist(callstruct->filew, callstruct);
 	    return;
          }

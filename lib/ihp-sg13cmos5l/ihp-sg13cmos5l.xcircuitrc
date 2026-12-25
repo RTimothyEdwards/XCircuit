@@ -1,0 +1,56 @@
+set XCOps(liboverride) 1
+global PDK_ROOT
+if {[catch {set PDK_ROOT $env(PDK_ROOT)}]} {
+    set PDK_ROOT /usr/share/pdk
+}
+config search libraries .:$PDK_ROOT/ihp-sg13cmos5l/libs.tech/xcircuit:$XCIRCUIT_LIB_DIR/ihp-sg13cmos5l:$XCIRCUIT_LIB_DIR
+library make generic
+library 1 load generic
+library make ngspice
+library 2 load ngspice
+library make ihp-sg13cmos5l_analog
+library 3 load sg13cmos5l_pr
+library make ihp-sg13cmos5l_digital
+library 4 load sg13cmos5l_stdcell
+#
+# Convert a length with an optional SPICE unit suffix, such as "0.28u" or
+# "2.8e-7", to microns.  Returns 0 for anything that is not a number.
+
+proc pdk_microns {value} {
+    if {[scan $value "%g%s" number suffix] < 1} {return 0}
+    if {![info exists suffix]} {set suffix ""}
+    switch -glob -- [string tolower $suffix] {
+	u* {return $number}
+	n* {return [expr {$number * 1.0E-3}]}
+	m* {return [expr {$number * 1.0E3}]}
+	default {return [expr {$number * 1.0E6}]}
+    }
+}
+
+# Format a resistance in ohms
+
+proc pdk_format_ohms {value} {
+    if {$value >= 1.0E6} {return [format "%1.3fM" [expr {$value / 1.0E6}]]}
+    if {$value >= 1.0E3} {return [format "%1.3fk" [expr {$value / 1.0E3}]]}
+    return [format "%1.3f" $value]
+}
+
+#-----------------------------------------------
+# Procedures used with sg13cmos5l_pr library
+#-----------------------------------------------
+
+# Return the approximate value of a resistor, from the sheet resistance
+# (ohms per square) and the end resistance (ohm-microns) in the ngspice
+# models.  "bends" is the number of bends.
+
+proc get_ihp_res_value {l w bends name mult} {
+    array set rsheet {rsil 7 rppd 260 rhigh 1360}
+    array set rend {rsil 4.5 rppd 35 rhigh 80}
+    if {![string is double -strict $mult] ||
+		![string is double -strict $bends]} {return "?"}
+    set l [expr {[pdk_microns $l] * ($bends + 1)}]
+    set w [pdk_microns $w]
+    if {![info exists rsheet($name)] || ($w <= 0)} {return "?"}
+    set value [expr {($rsheet($name) * $l + 2 * $rend($name)) / $w / $mult}]
+    return [pdk_format_ohms $value]
+}

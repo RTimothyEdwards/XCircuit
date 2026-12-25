@@ -45,7 +45,7 @@ extern Display	*dpy;
 extern Cursor	appcursors[NUM_CURSORS];
 extern XCWindowData *areawin;
 extern Globaldata xobjs;
-extern char _STR[150];
+extern char _STR[STRSIZE];
 extern int number_colors;
 extern colorindex *colorlist;
 

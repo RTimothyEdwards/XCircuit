@@ -40,8 +40,8 @@
 /* External Variable definitions					*/
 /*----------------------------------------------------------------------*/
 
-extern char	 _STR2[250];
-extern char	 _STR[150];          /* Generic multipurpose string */
+extern char	 _STR2[STRSIZE];
+extern char	 _STR[STRSIZE];          /* Generic multipurpose string */
 extern xcWidget	 top;
 extern Display   *dpy;
 extern Globaldata xobjs;

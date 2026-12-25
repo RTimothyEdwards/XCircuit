@@ -107,12 +107,8 @@ am__v_AR_0 = @echo "  AR      " $@;
 am__v_AR_1 = 
 libasg_a_AR = $(AR) $(ARFLAGS)
 libasg_a_LIBADD =
-am_libasg_a_OBJECTS = var.$(OBJEXT) list.$(OBJEXT) cstitch.$(OBJEXT) \
-	psfigs.$(OBJEXT) debug.$(OBJEXT) utility.$(OBJEXT) \
-	parse_support.$(OBJEXT) global_route.$(OBJEXT) \
-	local_route.$(OBJEXT) place.$(OBJEXT) terminals.$(OBJEXT) \
-	n2a.$(OBJEXT) asg.$(OBJEXT) asg_module.$(OBJEXT) \
-	stack.$(OBJEXT) reroute.$(OBJEXT)
+am_libasg_a_OBJECTS = asg.$(OBJEXT) symbol.$(OBJEXT) stack.$(OBJEXT) \
+	flow.$(OBJEXT) maze.$(OBJEXT) split.$(OBJEXT)
 libasg_a_OBJECTS = $(am_libasg_a_OBJECTS)
 AM_V_P = $(am__v_P_$(V))
 am__v_P_ = $(am__v_P_$(AM_DEFAULT_VERBOSITY))
@@ -225,7 +221,7 @@ CPPFLAGS =
 CSCOPE = cscope
 CTAGS = ctags
 CYGPATH_W = echo
-DEFS = -DPACKAGE_NAME=\"\" -DPACKAGE_TARNAME=\"\" -DPACKAGE_VERSION=\"\" -DPACKAGE_STRING=\"\" -DPACKAGE_BUGREPORT=\"\" -DPACKAGE_URL=\"\" -DPACKAGE=\"xcircuit\" -DVERSION=\"3.10\" -DHAVE_LIBM=1 -DHAVE_STDIO_H=1 -DHAVE_STDLIB_H=1 -DHAVE_STRING_H=1 -DHAVE_INTTYPES_H=1 -DHAVE_STDINT_H=1 -DHAVE_STRINGS_H=1 -DHAVE_SYS_STAT_H=1 -DHAVE_SYS_TYPES_H=1 -DHAVE_UNISTD_H=1 -DSTDC_HEADERS=1 -DSIZEOF_VOID_P=8 -DSIZEOF_UNSIGNED_INT=4 -DSIZEOF_UNSIGNED_LONG=8 -DSIZEOF_UNSIGNED_LONG_LONG=8 -DHAVE_LIBXT=1 -DHAVE_SETENV=1 -DHAVE_PUTENV=1 -DHAVE_DIRENT_H=1 -DHAVE_LIBZ=1 -DHAVE_VA_COPY=1 -DHAVE___VA_COPY=1 -DHAVE_U_CHAR=1 -DHAVE_X11_XPM_H=1 -DHAVE_XPM=1 -DHAVE_CAIRO=1 -DLGF=1 -DINPUT_FOCUS=1 -DGS_EXEC=\"gs\" -DSPICE_EXEC=\"ngspice\" -DTCL_WRAPPER=1
+DEFS = -DPACKAGE_NAME=\"\" -DPACKAGE_TARNAME=\"\" -DPACKAGE_VERSION=\"\" -DPACKAGE_STRING=\"\" -DPACKAGE_BUGREPORT=\"\" -DPACKAGE_URL=\"\" -DPACKAGE=\"xcircuit\" -DVERSION=\"3.10\" -DHAVE_LIBM=1 -DHAVE_STDIO_H=1 -DHAVE_STDLIB_H=1 -DHAVE_STRING_H=1 -DHAVE_INTTYPES_H=1 -DHAVE_STDINT_H=1 -DHAVE_STRINGS_H=1 -DHAVE_SYS_STAT_H=1 -DHAVE_SYS_TYPES_H=1 -DHAVE_UNISTD_H=1 -DSTDC_HEADERS=1 -DSIZEOF_VOID_P=8 -DSIZEOF_UNSIGNED_INT=4 -DSIZEOF_UNSIGNED_LONG=8 -DSIZEOF_UNSIGNED_LONG_LONG=8 -DHAVE_LIBXT=1 -DHAVE_SETENV=1 -DHAVE_PUTENV=1 -DHAVE_DIRENT_H=1 -DHAVE_LIBZ=1 -DHAVE_VA_COPY=1 -DHAVE___VA_COPY=1 -DHAVE_U_CHAR=1 -DHAVE_X11_XPM_H=1 -DHAVE_XPM=1 -DHAVE_CAIRO=1 -DASG=1 -DCONFIGURED=1 -DLGF=1 -DINPUT_FOCUS=1 -DGS_EXEC=\"gs\" -DSPICE_EXEC=\"ngspice\" -DTCL_WRAPPER=1
 DEPDIR = .deps
 DIST_DIR = ${exec_prefix}
 ECHO_C = 
@@ -273,7 +269,7 @@ PKG_CONFIG_LIBDIR =
 PKG_CONFIG_PATH = 
 PYTHON = 
 RANLIB = ranlib
-REVISION = 47
+REVISION = 48
 SET_MAKE = 
 SHDLIB_EXT = .so
 SHELL = /bin/sh
@@ -283,9 +279,6 @@ SPICE_EXEC = ngspice
 STARTUP_FILE = xcstartup.tcl
 STDLIBS = 
 STRIP = 
-# This code is K&R C, which gcc 14 and newer reject by default
-AM_CFLAGS = -std=gnu89 -fcommon -fpermissive
-
 SUBDIRS = 
 SUBLIB = 
 TCL_LIB_DIR = /usr/lib64 
@@ -361,11 +354,13 @@ AUTOMAKE_OPTIONS = foreign no-dependencies
 EXTRA_DIST = 
 INCLUDES = -I.. ${INC_SPECS}
 
+# The router is much slower without this
+AM_CFLAGS = -O2
+
 # Requirements for ASG library
 noinst_LIBRARIES = libasg.a
 libasg_a_SOURCES = \
-   var.c list.c cstitch.c psfigs.c debug.c utility.c parse_support.c \
-   global_route.c local_route.c place.c terminals.c n2a.c asg.c asg_module.c stack.c reroute.c
+   asg.c symbol.c stack.c flow.c maze.c split.c
 
 all: all-recursive
 

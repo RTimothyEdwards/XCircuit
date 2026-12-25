@@ -385,6 +385,11 @@ typedef enum editmode {
 } event_mode_t;
 
 /*----------------------------------------------------------------------*/
+/* Size of the global strings _STR and _STR2, and of any buffer that	*/
+/* holds a filename.							*/
+
+#define STRSIZE 1024
+
 /* File loading modes							*/
 /*----------------------------------------------------------------------*/
 

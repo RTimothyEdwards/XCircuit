@@ -24,6 +24,7 @@ Conrad Ziesler
 */
 
 
+#include <string.h>
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -817,7 +818,13 @@ eqn_t eqn_parse(uchar *val)
 #ifdef NO_EQUATIONS
   eqn.val=float_parse(val,NULL);
 #else
-  eqn.eqn=eqntok_parse(val);
+  /* The equation refers to pieces of the string, which are cut up by	*/
+  /* eqntoken_parse(), so do not use the original.			*/
+  {
+    uchar *copy=eqn_malloc(strlen(val)+1);
+    strcpy(copy,val);
+    eqn.eqn=eqntok_parse(copy);
+  }
 #endif
   return eqn;
 }

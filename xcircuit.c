@@ -97,8 +97,8 @@
 /* Global Variable definitions						*/
 /*----------------------------------------------------------------------*/
 
-char	 _STR2[250];  /* Specifically for text returned from the popup prompt */
-char	 _STR[150];   /* Generic multipurpose string */
+char	 _STR2[STRSIZE];  /* Specifically for text returned from the popup prompt */
+char	 _STR[STRSIZE];   /* Generic multipurpose string */
 int	 pressmode;   /* Whether we are in a press & hold state */
 Display  *dpy = NULL;        /* Works well to make this globally accessible */
 Colormap cmap;

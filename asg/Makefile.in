@@ -107,12 +107,8 @@ am__v_AR_0 = @echo "  AR      " $@;
 am__v_AR_1 = 
 libasg_a_AR = $(AR) $(ARFLAGS)
 libasg_a_LIBADD =
-am_libasg_a_OBJECTS = var.$(OBJEXT) list.$(OBJEXT) cstitch.$(OBJEXT) \
-	psfigs.$(OBJEXT) debug.$(OBJEXT) utility.$(OBJEXT) \
-	parse_support.$(OBJEXT) global_route.$(OBJEXT) \
-	local_route.$(OBJEXT) place.$(OBJEXT) terminals.$(OBJEXT) \
-	n2a.$(OBJEXT) asg.$(OBJEXT) asg_module.$(OBJEXT) \
-	stack.$(OBJEXT) reroute.$(OBJEXT)
+am_libasg_a_OBJECTS = asg.$(OBJEXT) symbol.$(OBJEXT) stack.$(OBJEXT) \
+	flow.$(OBJEXT) maze.$(OBJEXT) split.$(OBJEXT)
 libasg_a_OBJECTS = $(am_libasg_a_OBJECTS)
 AM_V_P = $(am__v_P_@AM_V@)
 am__v_P_ = $(am__v_P_@AM_DEFAULT_V@)
@@ -283,9 +279,6 @@ SPICE_EXEC = @SPICE_EXEC@
 STARTUP_FILE = @STARTUP_FILE@
 STDLIBS = @STDLIBS@
 STRIP = @STRIP@
-# This code is K&R C, which gcc 14 and newer reject by default
-AM_CFLAGS = -std=gnu89 -fcommon -fpermissive
-
 SUBDIRS = 
 SUBLIB = 
 TCL_LIB_DIR = @TCL_LIB_DIR@
@@ -361,11 +354,13 @@ AUTOMAKE_OPTIONS = foreign no-dependencies
 EXTRA_DIST = 
 INCLUDES = -I.. ${INC_SPECS}
 
+# The router is much slower without this
+AM_CFLAGS = -O2
+
 # Requirements for ASG library
 noinst_LIBRARIES = libasg.a
 libasg_a_SOURCES = \
-   var.c list.c cstitch.c psfigs.c debug.c utility.c parse_support.c \
-   global_route.c local_route.c place.c terminals.c n2a.c asg.c asg_module.c stack.c reroute.c
+   asg.c symbol.c stack.c flow.c maze.c split.c
 
 all: all-recursive
 

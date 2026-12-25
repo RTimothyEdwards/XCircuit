@@ -28,7 +28,7 @@
 
 extern XCWindowData *areawin;
 extern Globaldata xobjs;
-extern char _STR2[250];
+extern char _STR2[STRSIZE];
 extern Pixmap   STIPPLE[STIPPLES];  /* Polygon fill-style stipple patterns */
 static char STIPDATA[STIPPLES][4] = {
    "\000\004\000\001",

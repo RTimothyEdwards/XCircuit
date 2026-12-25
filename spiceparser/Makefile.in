@@ -285,9 +285,6 @@ SPICE_EXEC = @SPICE_EXEC@
 STARTUP_FILE = @STARTUP_FILE@
 STDLIBS = @STDLIBS@
 STRIP = @STRIP@
-# This code is K&R C, which gcc 14 and newer reject by default
-AM_CFLAGS = -std=gnu89 -fcommon -fpermissive
-
 SUBDIRS = 
 SUBLIB = 
 TCL_LIB_DIR = @TCL_LIB_DIR@
@@ -362,6 +359,9 @@ top_srcdir = @top_srcdir@
 AUTOMAKE_OPTIONS = foreign no-dependencies
 EXTRA_DIST = 
 INCLUDES = -I.. ${INC_SPECS}
+
+# This code is K&R C, which gcc 14 and newer reject by default
+AM_CFLAGS = -std=gnu89 -fcommon -fpermissive
 
 # Requirements for spiceparser library
 noinst_LIBRARIES = libspiceparser.a
