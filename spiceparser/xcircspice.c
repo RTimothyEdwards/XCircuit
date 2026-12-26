@@ -18,14 +18,17 @@
 #endif
 
 /*--------------------------------------------------------------*/
-/* Get the node name from a node structure			*/
+/* Get the node name from a node structure.  Netgen may join	*/
+/* the names of shorted nets with commas.  In xcircuit, that is	*/
+/* a bundle of different nets, so use an underscore instead.	*/
 /*--------------------------------------------------------------*/
 
 char *node(node_t n)
 {
   char *p;
-  p=n->str;
-  return p;
+  for (p = n->str; *p != '\0'; p++)
+    if (*p == ',') *p = '_';
+  return n->str;
 }
 
 /*--------------------------------------------------------------*/

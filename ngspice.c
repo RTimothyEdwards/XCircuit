@@ -2,10 +2,19 @@
 /* ngspice.c --- Handling of background ngspice process.		*/
 /* Copyright (c) 2004  Tim Edwards, MultiGiG, Inc.			*/
 /* These routines work only if ngspice is on the system.		*/
+/*									*/
+/* ngspice runs as a separate process, with a pipe in each direction.	*/
+/* The output from ngspice is read by the event loop as it arrives, so	*/
+/* xcircuit never has to wait for a simulation, and ngspice never has	*/
+/* to wait for xcircuit to make room in the pipe.			*/
+/*									*/
+/* Every command is followed by an "echo" command with a number.  When	*/
+/* the number comes back, the command is done.  The prompt can't be	*/
+/* used for this:  ngspice does not write one until it has read the	*/
+/* first command, and it can be anywhere in the output.			*/
 /*----------------------------------------------------------------------*/
 
-/* #undef SPICE_DEBUG */
-#define SPICE_DEBUG
+/* #define SPICE_DEBUG */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +31,10 @@
 #include <sys/types.h>
 #include <signal.h>
 #include <fcntl.h>
+#include <errno.h>
+#ifndef _MSC_VER
+#include <poll.h>
+#endif
 
 /* This code should be able to run without requiring Tcl-based XCircuit	*/
 /* but this has not been worked out, so instead it is just disabled.	*/
@@ -58,10 +71,7 @@ extern Display *dpy;
 extern int number_colors;
 extern colorindex *colorlist;
 extern Cursor appcursors[NUM_CURSORS];
-
-#ifndef HAVE_VFORK
-#define vfork fork
-#endif
+extern Tcl_Interp *xcinterp;
 
 int spice_state;	/* Track state of the simulator */
 
@@ -70,16 +80,15 @@ int spice_state;	/* Track state of the simulator */
 #define SPICE_READY 2	/* Simulation at break; ngspice is waiting for	*/
 			/* "resume".					*/
 
-#define EXPECT_ANY    0	/* Read routine accepts all input until input	*/
-			/* buffer is empty, then returns.		*/
-#define EXPECT_PROMPT 1	/* Read routine accepts all input up to the	*/
-			/* next ngspice prompt, removes the prompt,	*/
-			/* sets the Tcl return value to the history	*/
-			/* number, and returns.				*/
-#define EXPECT_REF    2	/* Read routine accepts all input until the	*/
-			/* first "Reference value" line, truncates the	*/
-			/* output, and sets the Tcl return value to the	*/
-			/* reference value seen.			*/
+/* Time limits, in milliseconds */
+
+#define SPICE_TIMEOUT	2000	/* For a command which is not a simulation */
+#define BREAK_TIMEOUT	5000	/* For a simulation to be interrupted	*/
+#define LOAD_TIMEOUT	10000	/* For reading a netlist		*/
+
+/* What is written by the "echo" command that ends each command */
+
+#define SPICE_MARK	"xcircuit-end"
 
 #ifndef CONST84
 #define CONST84
@@ -95,7 +104,25 @@ pid_t spiceproc = -1;	   	/* ngspice process	*/
 HANDLE spiceproc = INVALID_HANDLE_VALUE;
 #endif
 
-int   pipeRead, pipeWrite; /* I/O pipe pair for ngspice	*/
+int   pipeRead = -1, pipeWrite = -1;	/* I/O pipe pair for ngspice	*/
+
+static char *spiceout = NULL;	/* Output which was not used yet	*/
+static int spicelen = 0;	/* Number of characters in it		*/
+static int lastmark = 0;	/* Number of the last command		*/
+static int busymark = 0;	/* Number of the command in progress	*/
+static char *spicelog = NULL;	/* Output of the last simulation	*/
+static double spicetime = 0;	/* Progress of the simulation		*/
+static Boolean spicepaused = FALSE;	/* Simulation can be resumed	*/
+static Tcl_Obj *spicenotify = NULL;	/* Command to run when it ends	*/
+
+#define MAX_OUTPUT 1000000	/* Forget older output if there is more	*/
+
+static Tcl_Obj *spicemonitor = NULL;	/* Command to show the output	*/
+static char *monitortext = NULL;	/* Output which was not shown yet */
+static char *monitorline = NULL;	/* Unfinished line of output	*/
+
+static void spice_ended(int);
+static void spice_handler(ClientData, int);
 
 /*------------------------------------------------------*/
 /* Start a ngspice process and arrange the I/O pipes  	*/
@@ -158,238 +185,547 @@ spice_error:
 
 int start_spice()
 {
-   int std_in[2], std_out[2], ret;
+    int from_spice[2], to_spice[2], status[2], error = 0, fd;
+    long maxfd;
 
-   ret = pipe(std_in);
-   ret = pipe(std_out);
+    if (spiceproc > 0) return 1;	/* spice is already running */
 
-   /* Input goes from xcircuit	to ngspice to provide commands to the	*/
-   /* ngspice interpreter front-end.  Output goes from ngspice back to	*/
-   /* xcircuit to provide data for displaying.				*/
+    if (pipe(from_spice) < 0) return -1;
+    if (pipe(to_spice) < 0) {
+	close(from_spice[0]);
+	close(from_spice[1]);
+	return -1;
+    }
 
-   if (spiceproc < 0) {  /* ngspice is not running yet */
-      spiceproc = vfork();
-      if (spiceproc == 0) {		/* child process (ngspice) */
-#ifdef SPICE_DEBUG
-         fprintf(stdout, "Calling %s\n", SPICE_EXEC);
-#endif
-	 close(std_in[0]);
-	 close(std_out[1]);
+    /* This one closes by itself if the program can be run.  If not,	*/
+    /* then the reason is written to it.				*/
 
-	 dup2(std_in[1], fileno(stdout));
-	 dup2(std_in[1], fileno(stderr));
-	 dup2(std_out[0], fileno(stdin));
+    if (pipe(status) < 0) {
+	close(from_spice[0]);
+	close(from_spice[1]);
+	close(to_spice[0]);
+	close(to_spice[1]);
+	return -1;
+    }
+    fcntl(status[1], F_SETFD, FD_CLOEXEC);
 
-	 Flush(stderr);
+    spiceproc = fork();
+    if (spiceproc == 0) {		/* child process (ngspice) */
+	dup2(to_spice[0], STDIN_FILENO);
+	dup2(from_spice[1], STDOUT_FILENO);
+	dup2(from_spice[1], STDERR_FILENO);
 
-	 /* Force interactive mode with "-p".  Otherwise, ngspice will	*/
-	 /* detect that the pipe is not a terminal and switch to batch-	*/
-	 /* processing mode.						*/
+	/* Don't keep anything else open.  In particular, if ngspice	*/
+	/* had the other ends of the pipes, then it would not notice	*/
+	/* when xcircuit is gone.					*/
 
-         execlp(SPICE_EXEC, "ngspice", "-p", (char *)NULL);
-	 spiceproc = -1;
-	 Fprintf(stderr, "Exec of ngspice failed\n");
-	 return -2;
-      }
-      else if (spiceproc < 0) {
-	 Wprintf("Error: ngspice not running");
-	 close(std_in[0]);
-	 close(std_in[1]);
-	 close(std_out[0]);
-	 close(std_out[1]);
-	 return -1;			/* error condition */
-      }
-      else {	/* parent process */
-	 close(std_in[1]);
-	 close(std_out[0]);
-	 pipeRead = std_in[0];
-	 pipeWrite = std_out[1];
-	 return 0;			/* success */
-      }
-   }
-   return 1;	/* spice is already running */
+	maxfd = sysconf(_SC_OPEN_MAX);
+	if (maxfd < 0 || maxfd > 1024) maxfd = 1024;
+	for (fd = STDERR_FILENO + 1; fd < maxfd; fd++)
+	    if (fd != status[1]) close(fd);
+
+	/* A control-C in the terminal is not for ngspice */
+
+	setpgid(0, 0);
+	signal(SIGPIPE, SIG_DFL);
+	signal(SIGINT, SIG_DFL);
+
+	/* Force interactive mode with "-p".  Otherwise, ngspice will	*/
+	/* detect that the pipe is not a terminal and switch to batch-	*/
+	/* processing mode.						*/
+
+	execlp(SPICE_EXEC, "ngspice", "-p", (char *)NULL);
+	error = errno;
+	if (write(status[1], &error, sizeof(int)) < 0) _exit(2);
+	_exit(1);
+    }
+
+    close(from_spice[1]);
+    close(to_spice[0]);
+    close(status[1]);
+
+    if (spiceproc > 0 && read(status[0], &error, sizeof(int)) == sizeof(int)) {
+	waitpid(spiceproc, NULL, 0);
+	spiceproc = -1;
+    }
+    close(status[0]);
+
+    if (spiceproc < 0) {
+	close(from_spice[0]);
+	close(to_spice[1]);
+	return (error == 0) ? -1 : -2;
+    }
+
+    pipeRead = from_spice[0];
+    pipeWrite = to_spice[1];
+    fcntl(pipeRead, F_SETFL, O_NONBLOCK);
+    fcntl(pipeRead, F_SETFD, FD_CLOEXEC);
+    fcntl(pipeWrite, F_SETFL, O_NONBLOCK);
+    fcntl(pipeWrite, F_SETFD, FD_CLOEXEC);
+    Tcl_CreateFileHandler(pipeRead, TCL_READABLE, spice_handler, NULL);
+    spicelen = 0;
+    busymark = 0;
+    spicepaused = FALSE;
+    return 0;			/* success */
 }
 
 #endif /* ! MSC_VER */
 
 /*------------------------------------------------------*/
-/* Send text to the ngspice simulator			*/
+/* Wait until a pipe can be read or written, at most	*/
+/* "timeout" milliseconds.  Returns TRUE if it is ready. */
 /*------------------------------------------------------*/
 
-void send_to_spice(char *text)
+static Boolean spice_ready(int fd, Boolean writing, int timeout)
 {
-   int tlen = strlen(text);
-   write(pipeWrite, text, tlen);
-   if (*(text + tlen - 1) != '\n')
-      write(pipeWrite, "\n", 1);
-
-   if (!strncmp(text, "run", 3) || !strncmp(text, "resume", 6))
-      spice_state = SPICE_BUSY;
-   else if (!strncmp(text, "quit", 4) || !strncmp(text, "exit", 4))
-      spice_state = SPICE_INIT;
-
-#ifdef SPICE_DEBUG
-   /* fprintf(stdout, "writing: %s\n", text); */
-#endif
-}
-
-/*------------------------------------------------------*/
-/* Get text from the ngspice simulator			*/
-/*------------------------------------------------------*/
-
-#define RECV_BUFSIZE 1024
-
-char *recv_from_spice(Tcl_Interp *interp, int expect)
-{
-   int n, numc, totc, nfd;
-   fd_set readfds, writefds, exceptfds;
-   static char *buffer = NULL;
-   struct timeval timeout;
-   char *pptr, *bufptr;
-   float refval;
-
-   if (buffer == NULL)
-      buffer = (char *)malloc(RECV_BUFSIZE);
-
-   /* 2-second timeout on reads */
-   timeout.tv_sec = (expect == EXPECT_ANY) ? 0 : 2;
-   timeout.tv_usec = 0;
-
-   FD_ZERO(&readfds);
-   FD_ZERO(&exceptfds);
-
-   bufptr = buffer;
-   totc = 0;
-   numc = RECV_BUFSIZE - 1;
-   while (numc == RECV_BUFSIZE - 1) {
-
-      nfd = pipeRead + 1;
-      FD_ZERO(&writefds);
-      FD_SET(pipeRead, &readfds);
-      FD_SET(pipeRead, &exceptfds);
-
-      *bufptr = '\0';
-      n = select(nfd, &readfds, &writefds, &exceptfds, &timeout);
-      if (n == 0) {
-	 if (expect != EXPECT_ANY)
-            Fprintf(stderr, "Timeout during select()\n");
-         return buffer;	/* Timeout, or no data */
-      }
-      else if (n < 0) {
-         /* Interrupt here? */
-         Fprintf(stderr, "Exception received by select()\n");
-         return buffer;
-      }
-      numc = read(pipeRead, bufptr, RECV_BUFSIZE - 1);
-      *(bufptr + numc) = '\0';	/* Terminate the line just read */
-      totc += numc;
-
-      switch(expect) {
-	 case EXPECT_PROMPT:
-	    for (pptr = bufptr + numc - 1; pptr >= buffer; pptr--)
-	       if (*pptr == '\n')
-		  break;
-	    if (!strncmp(pptr + 1, "ngspice", 7)) {
-	       *(pptr) = '\0';
-	       if (sscanf(pptr + 8, "%d", &numc) == 1) {
-		  sprintf(_STR2, "%d", numc);
-		  Tcl_SetResult(interp, _STR2, TCL_STATIC); 
-	       }
-	       return buffer;
-	    }
-	    /* Force the process to continue reading until the	*/
-	    /* prompt is received.				*/
-	    numc = RECV_BUFSIZE - 1;
-	    break;
-
-	 case EXPECT_REF:
-	    for (pptr = bufptr + numc - 1; pptr > buffer; pptr--) {
-	       if (*pptr == '\r') {
-	          while ((--pptr >= buffer) && !isspace(*pptr));
-	          if (sscanf(pptr + 1, "%g", &refval)) {
-	             sprintf(_STR2, "%g", refval);
-	             Tcl_SetResult(interp, _STR2, TCL_STATIC); 
-	          }
-		  return buffer;
-	       }
-	    }
-	    /* Force the process to continue reading until a	*/
-	    /* reference value is received.			*/
-	    numc = RECV_BUFSIZE - 1;
-	
-	    /* Drop through to below to remove the control chars */
-
-	 case EXPECT_ANY:
-	    /* Remove control characters from the input */
-	    pptr = bufptr;
-	    while (*pptr != '\0') {
-	       if (*pptr == '\r') *pptr = '\n';
-	       else if (!isprint(*pptr)) *pptr = ' ';
-	       pptr++;
- 	    }
-	    break;
-
-      }
-      if (numc == RECV_BUFSIZE - 1) {
-	 buffer = (char *)realloc(buffer, totc + RECV_BUFSIZE);
-	 bufptr = buffer + totc;
-      }
-   }
-
-#ifdef SPICE_DEBUG
-   /* fprintf(stdout, "read %d characters: %s", totc, buffer); */
-#endif
-   return buffer;
-}
-
-/*------------------------------------------------------*/
-/* Send break (ctrl-c) to the ngspice simulator		*/
-/* Return 0 on success, -1 if ngspice didn't return a	*/
-/* prompt within the timeout period.			*/
-/*------------------------------------------------------*/
-
-int break_spice(Tcl_Interp *interp)
-{
-   char *msg;
-
 #ifdef _MSC_VER
-   if (spiceproc == INVALID_HANDLE_VALUE) return 0;	 /* No process to interrupt */
+   return TRUE;
 #else
-   if (spiceproc == -1) return 0;	 /* No process to interrupt */
+   struct pollfd pfd;
+   int result;
+
+   pfd.fd = fd;
+   pfd.events = writing ? POLLOUT : POLLIN;
+   do {
+      result = poll(&pfd, 1, timeout);
+   } while (result < 0 && errno == EINTR);
+   return (result > 0) ? TRUE : FALSE;
+#endif
+}
+
+/*------------------------------------------------------*/
+/* Send text to the ngspice simulator, followed by the	*/
+/* command that marks the end of it.  Returns the	*/
+/* number of the mark, or -1 if ngspice is not there.	*/
+/*------------------------------------------------------*/
+
+int send_to_spice(char *text)
+{
+   char *command, *ptr;
+   int left, n;
+
+   if (pipeWrite < 0) return -1;
+
+   command = (char *)malloc(strlen(text) + 60);
+   sprintf(command, "%s\necho " SPICE_MARK " %d\n", text, ++lastmark);
+
+#ifdef SPICE_DEBUG
+   fprintf(stdout, "to ngspice: %s\n", text);
 #endif
 
-   /* Sending SIGINT in any state other than "busy" will kill	*/
-   /* the ngspice process, not interrupt it!			*/
-
-   if (spice_state == SPICE_BUSY) {
-#ifndef _MSC_VER
-      kill(spiceproc, SIGINT);
-#else
-      TerminateProcess(spiceproc, -1);
-#endif
-      msg = recv_from_spice(interp, EXPECT_PROMPT);	/* Flush the output */
-      if (*msg == '\0')
+   for (ptr = command, left = strlen(command); left > 0; ptr += n, left -= n) {
+      n = write(pipeWrite, ptr, left);
+      if (n < 0) {
+	 n = 0;
+	 if (errno == EINTR) continue;
+	 if ((errno == EAGAIN || errno == EWOULDBLOCK) &&
+			spice_ready(pipeWrite, TRUE, SPICE_TIMEOUT)) continue;
+	 free(command);
 	 return -1;
+      }
+   }
+   free(command);
+   return lastmark;
+}
+
+/*------------------------------------------------------*/
+/* Pass output on to the Tcl command that was given to	*/
+/* "spice monitor", so that it can be shown.  This is	*/
+/* never done while xcircuit is in the middle of	*/
+/* something, such as drawing.				*/
+/*------------------------------------------------------*/
+
+static void show_output(ClientData clientdata)
+{
+   Tcl_Obj *command, *text;
+   UNUSED(clientdata);
+
+   if (monitortext == NULL) return;
+   text = Tcl_NewStringObj(monitortext, -1);
+   free(monitortext);
+   monitortext = NULL;
+   if (spicemonitor == NULL) {
+      Tcl_DecrRefCount(text);
+      return;
+   }
+   command = Tcl_DuplicateObj(spicemonitor);
+   Tcl_IncrRefCount(command);
+   if (Tcl_ListObjAppendElement(xcinterp, command, text) == TCL_OK)
+      if (Tcl_EvalObjEx(xcinterp, command, TCL_EVAL_GLOBAL) != TCL_OK)
+	 Tcl_BackgroundError(xcinterp);
+   Tcl_DecrRefCount(command);
+}
+
+/*------------------------------------------------------*/
+/* Collect output from a simulation for the monitor.	*/
+/* Only whole lines are used.  These end with a return	*/
+/* instead of a newline if the next one is meant to be	*/
+/* written over it.  Of those, only the last one is	*/
+/* kept.						*/
+/*------------------------------------------------------*/
+
+static void monitor_output(char *text)
+{
+   char *end, *line, *last, save;
+   int length;
+
+   if (spicemonitor == NULL || spice_state != SPICE_BUSY) {
+      if (monitorline != NULL) free(monitorline);
+      monitorline = NULL;
+      return;
    }
 
+   while (*text != '\0') {
+      end = text + strcspn(text, "\r\n");
+      if (*end != '\0') end++;
+      save = *end;
+      *end = '\0';
+      length = (monitorline == NULL) ? 0 : strlen(monitorline);
+      monitorline = (char *)realloc(monitorline, length + strlen(text) + 1);
+      strcpy(monitorline + length, text);
+      *end = save;
+      text = end;
+
+      length = strlen(monitorline);
+      if (monitorline[length - 1] != '\r' && monitorline[length - 1] != '\n')
+	 break;
+
+      /* The marks are not of any interest */
+
+      line = monitorline;
+      monitorline = NULL;
+      if (strstr(line, SPICE_MARK) == NULL) {
+	 if (monitortext == NULL) monitortext = strdup("");
+	 length = strlen(monitortext);
+
+	 /* Remove a line that would be written over */
+
+	 if (length > 0 && monitortext[length - 1] == '\r') {
+	    for (last = monitortext + length - 1; last > monitortext &&
+			*(last - 1) != '\n' && *(last - 1) != '\r'; last--);
+	    length = (int)(last - monitortext);
+	 }
+	 monitortext = (char *)realloc(monitortext, length + strlen(line) + 1);
+	 strcpy(monitortext + length, line);
+	 Tcl_CancelIdleCall(show_output, NULL);
+	 Tcl_DoWhenIdle(show_output, NULL);
+      }
+      free(line);
+   }
+}
+
+/*------------------------------------------------------*/
+/* Add what ngspice has written to "spiceout".  This	*/
+/* does not wait.  Returns FALSE if ngspice has exited.	*/
+/*------------------------------------------------------*/
+
+static Boolean read_from_spice()
+{
+   static char buffer[16384];
+   char *ptr, *end;
+   int n;
+
+   if (pipeRead < 0) return FALSE;
+
+   while (1) {
+      n = read(pipeRead, buffer, sizeof(buffer) - 1);
+      if (n < 0 && errno == EINTR) continue;
+      if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return TRUE;
+      if (n <= 0) return FALSE;
+
+      if (spicelen > MAX_OUTPUT) {
+	 memmove(spiceout, spiceout + spicelen - MAX_OUTPUT / 2, MAX_OUTPUT / 2);
+	 spicelen = MAX_OUTPUT / 2;
+      }
+      spiceout = (char *)realloc(spiceout, spicelen + n + 1);
+      for (ptr = buffer; ptr < buffer + n; ptr++)
+	 if (*ptr != '\0') spiceout[spicelen++] = *ptr;
+      spiceout[spicelen] = '\0';
+      buffer[n] = '\0';
+      monitor_output(buffer);
+
+      /* While a simulation is running, it reports the progress on a	*/
+      /* line that keeps being overwritten.  Only the last one matters.	*/
+
+      while ((end = strrchr(spiceout, '\r')) != NULL) {
+	 *end = '\0';
+	 for (ptr = end; ptr > spiceout && *(ptr - 1) != '\r' &&
+			*(ptr - 1) != '\n'; ptr--);
+	 if (strstr(ptr, "Reference value") != NULL && strchr(ptr, ':') != NULL)
+	    spicetime = atof(strchr(ptr, ':') + 1);
+	 while (ptr > spiceout && *(ptr - 1) != '\n') ptr--;
+	 memmove(ptr, end + 1, spiceout + spicelen - end);
+	 spicelen -= (int)(end + 1 - ptr);
+      }
+   }
+}
+
+/*------------------------------------------------------*/
+/* Check if "ptr" is where the output of a command	*/
+/* starts.  Normally ngspice repeats every command, so	*/
+/* that is at the start of a line.  But it stops doing	*/
+/* that after some errors, and then the output comes	*/
+/* right after the prompt.				*/
+/*------------------------------------------------------*/
+
+static Boolean is_output(char *start, char *ptr)
+{
+   if (ptr == start || *(ptr - 1) == '\n') return TRUE;
+   return (ptr > start + 1 && *(ptr - 1) == ' ' && *(ptr - 2) == '>') ? TRUE : FALSE;
+}
+
+/*------------------------------------------------------*/
+/* Take the output up to mark number "mark" out of	*/
+/* "spiceout".  Returns an allocated string, or NULL if	*/
+/* the mark has not been seen yet.			*/
+/*							*/
+/* Lines with the prompt are left out, if those are the	*/
+/* commands.  Otherwise only the prompt is left out.	*/
+/*------------------------------------------------------*/
+
+static char *take_output(int mark)
+{
+   char text[40], *found, *next, *line, *end, *result, *out;
+   int length;
+   Boolean repeated;
+
+   if (spicelen == 0) return NULL;
+
+   sprintf(text, SPICE_MARK " %d\n", mark);
+   length = strlen(text);
+   for (found = spiceout; (found = strstr(found, text)) != NULL; found++)
+      if (is_output(spiceout, found)) break;
+   if (found == NULL) return NULL;
+   repeated = (found == spiceout || *(found - 1) == '\n') ? TRUE : FALSE;
+
+   result = out = (char *)malloc(found - spiceout + 1);
+   for (line = spiceout; line < found; line = next) {
+      end = strchr(line, '\n');
+      next = (end == NULL || end >= found) ? found : end + 1;
+      if (!strncmp(line, "echo " SPICE_MARK, strlen("echo " SPICE_MARK)))
+	 continue;
+      if (!strncmp(line, "ngspice ", 8)) {
+	 if (repeated) continue;
+	 while (!strncmp(line, "ngspice ", 8) &&
+			(end = strstr(line, "-> ")) != NULL && end < next)
+	    line = end + 3;
+	 if (line > found) break;
+      }
+      memcpy(out, line, next - line);
+      out += next - line;
+   }
+   *out = '\0';
+
+   next = found + length;
+   spicelen -= (int)(next - spiceout);
+   memmove(spiceout, next, spicelen + 1);
+   return result;
+}
+
+/*------------------------------------------------------*/
+/* Call the Tcl command that was given to "spice	*/
+/* notify".  "clientdata" is a reason: "done", "paused",	*/
+/* or "exit".						*/
+/*------------------------------------------------------*/
+
+static void notify_spice(ClientData clientdata)
+{
+   Tcl_Obj *command;
+
+   if (spicenotify == NULL) return;
+   command = Tcl_DuplicateObj(spicenotify);
+   Tcl_IncrRefCount(command);
+   if (Tcl_ListObjAppendElement(xcinterp, command,
+		Tcl_NewStringObj((char *)clientdata, -1)) == TCL_OK)
+      if (Tcl_EvalObjEx(xcinterp, command, TCL_EVAL_GLOBAL) != TCL_OK)
+	 Tcl_BackgroundError(xcinterp);
+   Tcl_DecrRefCount(command);
+}
+
+/*------------------------------------------------------*/
+/* See if the simulation in progress has ended.		*/
+/*------------------------------------------------------*/
+
+static Boolean check_finished()
+{
+   char *output;
+
+   if (spice_state != SPICE_BUSY) return TRUE;
+   if ((output = take_output(busymark)) == NULL) return FALSE;
+
+   if (spicelog != NULL) free(spicelog);
+   spicelog = output;
+   spicepaused = (strstr(output, "simulation interrupted") != NULL) ? TRUE : FALSE;
    spice_state = SPICE_READY;
-#ifdef SPICE_DEBUG
-   /* fprintf(stdout, "interrupt ngspice\n"); */
-#endif
+   Tcl_DoWhenIdle(notify_spice, (ClientData)(spicepaused ? "paused" : "done"));
+   return TRUE;
+}
+
+/*------------------------------------------------------*/
+/* Event handler for output from ngspice		*/
+/*------------------------------------------------------*/
+
+static void spice_handler(ClientData clientdata, int mask)
+{
+   UNUSED(clientdata);
+   UNUSED(mask);
+
+   if (!read_from_spice()) {
+      check_finished();
+      spice_ended(FALSE);
+   }
+   else
+      check_finished();
+}
+
+/*------------------------------------------------------*/
+/* Wait for the end of command number "mark", but no	*/
+/* longer than "timeout" milliseconds.  Returns the	*/
+/* output as an allocated string, or NULL.		*/
+/*------------------------------------------------------*/
+
+static char *wait_for_output(int mark, int timeout)
+{
+   Tcl_Time now, end;
+   char *output;
+   int left;
+   Boolean alive;
+
+   Tcl_GetTime(&end);
+   end.sec += timeout / 1000;
+   end.usec += (timeout % 1000) * 1000;
+
+   while (1) {
+      alive = read_from_spice();
+      if ((output = take_output(mark)) != NULL) return output;
+      if (!alive) {
+	 spice_ended(FALSE);
+	 return NULL;
+      }
+      Tcl_GetTime(&now);
+      left = (int)(end.sec - now.sec) * 1000 + (int)(end.usec - now.usec) / 1000;
+      if (left <= 0) return NULL;
+      spice_ready(pipeRead, FALSE, left);
+   }
+}
+
+/*------------------------------------------------------*/
+/* Wait for the simulation in progress.  Returns TRUE	*/
+/* if it has ended, or FALSE after "timeout"		*/
+/* milliseconds.					*/
+/*------------------------------------------------------*/
+
+static Boolean wait_for_spice(int timeout)
+{
+   Tcl_Time now, end;
+   int left;
+
+   Tcl_GetTime(&end);
+   end.sec += timeout / 1000;
+   end.usec += (timeout % 1000) * 1000;
+
+   while (spice_state == SPICE_BUSY) {
+      if (!read_from_spice()) {
+	 check_finished();
+	 spice_ended(FALSE);
+	 break;
+      }
+      if (check_finished()) break;
+      Tcl_GetTime(&now);
+      left = (int)(end.sec - now.sec) * 1000 + (int)(end.usec - now.usec) / 1000;
+      if (left <= 0) return FALSE;
+      spice_ready(pipeRead, FALSE, left);
+   }
+   return TRUE;
+}
+
+/*------------------------------------------------------*/
+/* Start a command that may take a long time		*/
+/*------------------------------------------------------*/
+
+static int simulate_spice(char *command)
+{
+   if ((busymark = send_to_spice(command)) < 0) {
+      spice_ended(FALSE);
+      return -1;
+   }
+   spice_state = SPICE_BUSY;
+   spicepaused = FALSE;
    return 0;
 }
 
 /*------------------------------------------------------*/
-/* Resume the ngspice simulator				*/
+/* Send break (ctrl-c) to the ngspice simulator		*/
+/* Return 0 on success, -1 if ngspice did not stop	*/
+/* within the timeout period.				*/
 /*------------------------------------------------------*/
 
-void resume_spice()
+int break_spice(Tcl_Interp *interp)
 {
-   spice_state = SPICE_BUSY;
-   write(pipeWrite, "resume\n", 7);
-#ifdef SPICE_DEBUG
-   /* fprintf(stdout, "resume ngspice\n"); */
+   if (spice_state != SPICE_BUSY) return 0;	/* Nothing to interrupt */
+
+   /* It may have finished in the meantime */
+
+   if (!read_from_spice()) {
+      check_finished();
+      spice_ended(FALSE);
+      return 0;
+   }
+   if (check_finished()) return 0;
+
+#ifdef _MSC_VER
+   Tcl_SetResult(interp, "The simulation can't be interrupted", NULL);
+   return -1;
+#else
+   kill(spiceproc, SIGINT);
+   if (!wait_for_spice(BREAK_TIMEOUT)) {
+      Tcl_SetResult(interp, "ngspice did not stop", NULL);
+      return -1;
+   }
+   return 0;
 #endif
+}
+
+/*------------------------------------------------------*/
+/* Clean up after the ngspice process has ended by	*/
+/* itself, or end it if "force" is TRUE.		*/
+/*------------------------------------------------------*/
+
+static void spice_ended(int force)
+{
+   Boolean running;
+
+#ifdef _MSC_VER
+   running = (spiceproc != INVALID_HANDLE_VALUE) ? TRUE : FALSE;
+   if (running) TerminateProcess(spiceproc, -1);
+   spiceproc = INVALID_HANDLE_VALUE;
+#else
+   running = (spiceproc > 0) ? TRUE : FALSE;
+   if (pipeRead >= 0) Tcl_DeleteFileHandler(pipeRead);
+   if (running) {
+      kill(spiceproc, SIGKILL);
+      waitpid(spiceproc, NULL, 0);
+   }
+   spiceproc = -1;
+#endif
+   if (pipeRead >= 0) close(pipeRead);
+   if (pipeWrite >= 0) close(pipeWrite);
+   pipeRead = pipeWrite = -1;
+
+   /* If it was in the middle of something, keep the reason */
+
+   if (spice_state == SPICE_BUSY && spicelen > 0) {
+      if (spicelog != NULL) free(spicelog);
+      spicelog = strdup(spiceout);
+   }
+   spicelen = 0;
+   if (monitorline != NULL) free(monitorline);
+   monitorline = NULL;
+   spice_state = SPICE_INIT;
+   spicepaused = FALSE;
+   Tcl_CancelIdleCall(notify_spice, (ClientData)"done");
+   Tcl_CancelIdleCall(notify_spice, (ClientData)"paused");
+   if (running && !force) Tcl_DoWhenIdle(notify_spice, (ClientData)"exit");
 }
 
 /*------------------------------------------------------*/
@@ -403,54 +739,167 @@ int exit_spice()
 #else
    if (spiceproc < 0) return -1;	/* ngspice not running */
 #endif
-
-#ifdef SPICE_DEBUG
-   fprintf(stdout, "Waiting for ngspice to exit\n");
-#endif
-#ifndef _MSC_VER
-   kill(spiceproc, SIGKILL);
-   waitpid(spiceproc, NULL, 0);      
-#else
-   TerminateProcess(spiceproc, -1);
-#endif
-#ifdef SPICE_DEBUG
-   fprintf(stdout, "ngspice has exited\n");
-#endif
-
-#ifdef _MSC_VER
-   spiceproc = INVALID_HANDLE_VALUE;
-#else
-   spiceproc = -1;
-#endif
-   spice_state = SPICE_INIT;
-
+   spice_ended(TRUE);
    return 0;
+}
+
+/*------------------------------------------------------*/
+/* Send a command and return the output, which is an	*/
+/* allocated string.  If a simulation is running, then	*/
+/* it is interrupted.  Returns NULL and sets the Tcl	*/
+/* result if there was an error.			*/
+/*------------------------------------------------------*/
+
+static char *ask_spice(Tcl_Interp *interp, char *command)
+{
+   char *output = NULL;
+   int mark;
+
+   if (break_spice(interp) < 0) return NULL;
+   if (spice_state == SPICE_INIT) {
+      Tcl_SetResult(interp, "ngspice is not running", NULL);
+      return NULL;
+   }
+   if ((mark = send_to_spice(command)) >= 0)
+      output = wait_for_output(mark, SPICE_TIMEOUT);
+
+   if (output == NULL) {
+
+      /* If it takes too long, then treat it like a simulation.  The	*/
+      /* output is discarded when it finally arrives.			*/
+
+      if (spice_state != SPICE_INIT && mark >= 0) {
+	 busymark = mark;
+	 spice_state = SPICE_BUSY;
+	 Tcl_SetResult(interp, "No answer from ngspice", NULL);
+      }
+      else {
+	 spice_ended(FALSE);
+	 Tcl_SetResult(interp, "ngspice has exited", NULL);
+      }
+   }
+   return output;
+}
+
+/*------------------------------------------------------*/
+/* Get the value of an expression.  In the result of a	*/
+/* sweep, or a transient or AC analysis, this is the	*/
+/* last one.  Returns an allocated string, which is	*/
+/* empty if there is no such value.			*/
+/*------------------------------------------------------*/
+
+#define SPICE_VALUE "xcircuit_value"
+
+static char *spice_value(Tcl_Interp *interp, char *expr)
+{
+   char *command, *output, *value, *end;
+
+   command = (char *)malloc(strlen(expr) + 250);
+   sprintf(command, "let " SPICE_VALUE " = %s\n"
+		"if length(" SPICE_VALUE ") > 1\n"
+		"let " SPICE_VALUE " = " SPICE_VALUE "[length(" SPICE_VALUE ") - 1]\n"
+		"end\nprint " SPICE_VALUE "\nunlet " SPICE_VALUE, expr);
+   output = ask_spice(interp, command);
+   free(command);
+   if (output == NULL) return NULL;
+
+   /* The commands may be repeated in the output, so use the last line */
+
+   value = NULL;
+   for (end = output; (end = strstr(end, SPICE_VALUE " = ")) != NULL; end++)
+      if (is_output(output, end)) value = end;
+
+   if (value == NULL)
+      *output = '\0';
+   else {
+      value += strlen(SPICE_VALUE " = ");
+      if ((end = strchr(value, '\n')) != NULL) *end = '\0';
+      memmove(output, value, strlen(value) + 1);
+   }
+   return output;
+}
+
+/*------------------------------------------------------*/
+/* Run ngspice, and set it up.  Returns a Tcl result.	*/
+/*------------------------------------------------------*/
+
+static int launch_spice(Tcl_Interp *interp)
+{
+   char *output;
+
+   if (spice_state != SPICE_INIT) return TCL_OK;
+
+   if (start_spice() != 0) {
+      Tcl_SetResult(interp, "unable to run ngspice", NULL);
+      return TCL_ERROR;
+   }
+
+   /* Don't stop to ask questions, and use a known prompt */
+
+   spice_state = SPICE_READY;
+   output = ask_spice(interp, "set nomoremode\nset noaskquit\n"
+		"set prompt=\"ngspice ! -> \"");
+   if (output == NULL) {
+      exit_spice();
+      Tcl_SetResult(interp, "ngspice does not respond", NULL);
+      return TCL_ERROR;
+   }
+   free(output);
+   return TCL_OK;
 }
 
 /*------------------------------------------------------*/
 /* Spice command					*/
 /*							*/
 /* Run the ngspice simulator from the tcl command line.	*/
-/* Currently, the Tcl command-line interface is the	*/
-/* *only* way to access the ngspice simulator through	*/
-/* XCircuit.  ngspice runs as a separate process via a	*/
-/* fork call, and sends and receives through the	*/
-/* "spice" command in Tcl-XCircuit.			*/
+/* ngspice runs as a separate process, and sends and	*/
+/* receives through the "spice" command in Tcl-XCircuit. */
+/*							*/
+/*   start [<file>]	Run ngspice, and read a netlist.	*/
+/*			The default is <page name>.spc	*/
+/*   source <file>	Read another netlist		*/
+/*   run		Start the simulation		*/
+/*   break		Interrupt the simulation	*/
+/*   resume		Continue the simulation		*/
+/*   wait [<seconds>]	Wait for the simulation to end	*/
+/*   status		"init" if ngspice is not running, */
+/*			"busy", or "ready"		*/
+/*   progress		Time reached by the simulation	*/
+/*   send <command>	Return the output of a command	*/
+/*   print <variable>	Return the last value		*/
+/*   value <expression>	The same, but don't interrupt a	*/
+/*			simulation, and it is not an	*/
+/*			error if there is no value	*/
+/*   command <command>	Start any command that may take	*/
+/*			long, the same way as "run"	*/
+/*   monitor [<command>] Command to show the output from */
+/*			simulations.  The text is added	*/
+/*			to it.				*/
+/*   get		Output of the last simulation	*/
+/*   flush		Discard that			*/
+/*   notify [<command>]	Command to run when a simulation */
+/*			ends, with "done", "paused", or	*/
+/*			"exit" added to it		*/
+/*   exit		End ngspice			*/
 /*------------------------------------------------------*/
 
 int xctcl_spice(ClientData clientData, Tcl_Interp *interp, 
         int objc, Tcl_Obj *CONST objv[])
 {
    int result, idx;
-   char *msg, *msgin, *eptr;
+   char *msg, *command;
+   double seconds;
+   Tcl_Obj **callback;
 
    static char *subCmds[] = {
 	"start", "send", "get", "break", "resume", "status",
-	"flush", "exit", "run", "print", NULL
+	"flush", "exit", "run", "print", "source", "wait",
+	"value", "notify", "progress", "command", "monitor", NULL
    };
    enum SubIdx {
 	StartIdx, SendIdx, GetIdx, BreakIdx, ResumeIdx, StatusIdx,
-	FlushIdx, ExitIdx, RunIdx, PrintIdx
+	FlushIdx, ExitIdx, RunIdx, PrintIdx, SourceIdx, WaitIdx,
+	ValueIdx, NotifyIdx, ProgressIdx, CommandIdx, MonitorIdx
    };
 
    if (objc == 1 || objc > 3) {
@@ -469,174 +918,121 @@ int xctcl_spice(ClientData clientData, Tcl_Interp *interp,
 	    Tcl_SetResult(interp, "ngspice process already running", NULL);
 	    return TCL_ERROR;
 	 }
-	 result = start_spice();
-	 if (result != 0) {
-	    Tcl_SetResult(interp, "unable to run ngspice", NULL);
-	    return TCL_ERROR;
+	 if (launch_spice(interp) != TCL_OK) return TCL_ERROR;
+	 /* drop through */
+
+      case SourceIdx:
+	 if (idx == SourceIdx) {
+	    if (objc != 3) {
+	       Tcl_WrongNumArgs(interp, 2, objv, "filename");
+	       return TCL_ERROR;
+	    }
+	    if (launch_spice(interp) != TCL_OK) return TCL_ERROR;
+	    if (break_spice(interp) < 0) return TCL_ERROR;
 	 }
-	 msg = recv_from_spice(interp, EXPECT_PROMPT);
-	 if (*msg == '\0')
-	    return TCL_ERROR;
-	 Fprintf(stdout, "%s", msg);
-	 Flush(stdout);
 
-	 /* Force the output not to use "more" */
-	 send_to_spice("set nomoremode true");
-	 msg = recv_from_spice(interp, EXPECT_PROMPT);
-
-	 /* This needs to be considerably more clever.  Should	*/
-	 /* also generate the spice file if it does not exist.	*/
-	 /* Finally, needs to add models and some statement	*/
-	 /* like "trans" to the end to start the simulation.	*/
-
-	 sprintf(_STR2, "source %s.spc", topobject->name);
-	 send_to_spice(_STR2);
-	 msg = recv_from_spice(interp, EXPECT_PROMPT);
-	 if (*msg == '\0')
-	    return TCL_ERROR;
+	 if (objc == 3) {
+	    msg = Tcl_GetString(objv[2]);
+	    command = (char *)malloc(strlen(msg) + 10);
+	    sprintf(command, "source %s", msg);
+	 }
 	 else {
-	    Fprintf(stdout, "%s", msg);
-	    Flush(stdout);
-	    spice_state = SPICE_READY;
+	    command = (char *)malloc(strlen(topobject->name) + 15);
+	    sprintf(command, "source %s.spc", topobject->name);
 	 }
+	 result = simulate_spice(command);
+	 free(command);
+	 if (result < 0) {
+	    Tcl_SetResult(interp, "ngspice has exited", NULL);
+	    return TCL_ERROR;
+	 }
+
+	 /* Normally this is finished right away.  But the netlist may	*/
+	 /* have its own commands to run simulations.			*/
+
+	 if (idx == StartIdx) wait_for_spice(LOAD_TIMEOUT);
 	 break;
 
       case RunIdx:
+      case ResumeIdx:
 	 if (spice_state != SPICE_READY) {
 	    Tcl_SetResult(interp, "Spice process busy or nonexistant", NULL);
 	    return TCL_ERROR;
 	 }
-
-	 send_to_spice("run");
-	 msg = recv_from_spice(interp, EXPECT_REF);
-	 if (*msg == '\0')
+	 if (idx == RunIdx) spicetime = 0;
+	 if (simulate_spice((idx == RunIdx) ? "run" : "resume") < 0) {
+	    Tcl_SetResult(interp, "ngspice has exited", NULL);
 	    return TCL_ERROR;
-	 else {
-	    spice_state = SPICE_BUSY;
-	    Fprintf(stdout, "%s", msg);
-	    Flush(stdout);
 	 }
+	 break;
+
+      case WaitIdx:
+	 seconds = 1e6;
+	 if (objc == 3 && Tcl_GetDoubleFromObj(interp, objv[2], &seconds) != TCL_OK)
+	    return TCL_ERROR;
+	 seconds = max(0.0, min(seconds, 1e6));
+	 Tcl_SetObjResult(interp, Tcl_NewBooleanObj(
+			wait_for_spice((int)(seconds * 1000))));
 	 break;
 
       case SendIdx:
 	 /* Allow commands in INIT mode, because they may come from */
 	 /* parameterized labels.  No output will be generated.	    */
-	 if (spice_state == SPICE_INIT)
-	    break;
-	 else if (spice_state == SPICE_BUSY)	
-	    if (break_spice(interp) < 0)
-	       return TCL_ERROR;
-
+	 if (spice_state == SPICE_INIT) break;
 	 if (objc == 2) break;
 
 	 /* Prevent execution of "run" and "resume" using this	*/
 	 /* method, so we keep control over the output and the	*/
 	 /* state of the simulator.				*/
 
-	 msgin = Tcl_GetString(objv[2]);
-	 if (!strncmp(msgin, "run", 3) || !strncmp(msgin, "resume", 6)) {
+	 msg = Tcl_GetString(objv[2]);
+	 while (isspace(*msg)) msg++;
+	 if (!strncmp(msg, "run", 3) || !strncmp(msg, "resume", 6)) {
 	    Tcl_SetResult(interp, "Do not use \"send\" with "
 			"\"run\" or \"resume\"\n", NULL);
 	    return TCL_ERROR;
 	 }
-	 else
-	    send_to_spice(msgin);
-
-	 msg = recv_from_spice(interp, EXPECT_PROMPT);
-	 if (*msg == '\0')
-	    return TCL_ERROR;
-	 else {
-	    char *mp = msg;
-            /* ngspice echos the terminal, so walk past input */
-            while (*mp++ == *msgin++);
-	    Tcl_SetResult(interp, mp, TCL_STATIC);
-         }
+	 if ((msg = ask_spice(interp, msg)) == NULL) return TCL_ERROR;
+	 Tcl_SetObjResult(interp, Tcl_NewStringObj(msg, -1));
+	 free(msg);
 	 break;
 
       case FlushIdx:
-	 if (spice_state == SPICE_INIT)
-	    break;
-	 msg = recv_from_spice(interp, EXPECT_ANY);	/* Grab input and discard */
+	 if (spicelog != NULL) free(spicelog);
+	 spicelog = NULL;
 	 break;
 
       case GetIdx:
-	 if (spice_state == SPICE_INIT)
-	    break;
-	 msg = recv_from_spice(interp, EXPECT_ANY);	/* Grab input and return */
-	 if (msg)
-	    Tcl_SetResult(interp, msg, TCL_STATIC);
+	 if (spicelog != NULL)
+	    Tcl_SetObjResult(interp, Tcl_NewStringObj(spicelog, -1));
 	 break;
 
       case BreakIdx:
-	 if (spice_state == SPICE_INIT)
-	    break;
-	 else if (spice_state == SPICE_BUSY)
-	    if (break_spice(interp) < 0)
-	       return TCL_ERROR;
+	 if (break_spice(interp) < 0) return TCL_ERROR;
+	 if (spice_state == SPICE_INIT) break;
 
-	 /* Return the value of the stepsize from the function. */
-	 send_to_spice("print length(TIME)");	
-	 goto process_result;
+	 /* Return the number of time steps */
 
-      case PrintIdx:
-	 /* Allow command in INIT mode, because it may come from */
-	 /* parameterized labels.  No output will be generated.	 */
-	 if (spice_state == SPICE_INIT)
-	    break;
-
-	 /* Do *not* allow this command to be sent while spice	*/
-	 /* is running.						*/
-	 else if (spice_state == SPICE_BUSY)	
-	    if (break_spice(interp) < 0)
-	       return TCL_ERROR;
-
-	 if (objc == 2) break;
-
-	 /* Similar to "spice send {print ...}", but processes	*/
-	 /* the output like "spice break" does to return just	*/
-	 /* the result.	 However, if no index is provided for 	*/
-	 /* the variable, we determine the timestep and set the	*/
-	 /* index accordingly.					*/
-
-	 msg = Tcl_GetString(objv[2]);
-	 if (strchr(msg, '[') != NULL)
-	    sprintf(_STR2, "print %s", msg);
-	 else {
-	    float refval;
-	    char *stepstr;
-
-	    send_to_spice("print length(TIME)");	
-	    stepstr = recv_from_spice(interp, EXPECT_PROMPT);
-	    if (stepstr && ((eptr = strrchr(stepstr, '=')) != NULL)) {
-	       eptr++;
-	       while (isspace(*eptr)) eptr++;
-	       if (sscanf(eptr, "%g", &refval) == 1)
-		  sprintf(_STR2, "print %s[%d]", msg, (int)(refval - 1));
-	       else
-		  sprintf(_STR2, "print %s", msg);
-	    }
-	    else
-	       sprintf(_STR2, "print %s", msg);
-	 }
-	 send_to_spice(_STR2);
-
-process_result:
-	 msg = recv_from_spice(interp, EXPECT_PROMPT);	/* Grab the output */
-	 if (msg && ((eptr = strrchr(msg, '=')) != NULL)) {
-	    eptr++;
-	    while (isspace(*eptr)) eptr++;
-	    Tcl_SetResult(interp, eptr, TCL_STATIC);
-	 }
-	 else if (*msg == '\0')
-	    return TCL_ERROR;
+	 if ((msg = spice_value(interp, "length(time)")) == NULL) return TCL_ERROR;
+	 Tcl_SetObjResult(interp, Tcl_NewStringObj(msg, -1));
+	 free(msg);
 	 break;
 
-      case ResumeIdx:
-	 if (spice_state != SPICE_READY) {
-	    Tcl_SetResult(interp, "Spice process busy or nonexistant", NULL);
-	    return TCL_ERROR;
+      case PrintIdx:
+      case ValueIdx:
+	 /* Allow command in INIT mode, because it may come from */
+	 /* parameterized labels.  No output will be generated.	 */
+	 if (spice_state == SPICE_INIT) break;
+	 if (idx == ValueIdx && spice_state == SPICE_BUSY) break;
+	 if (objc == 2) break;
+
+	 if ((msg = spice_value(interp, Tcl_GetString(objv[2]))) == NULL) {
+	    if (idx == PrintIdx) return TCL_ERROR;
+	    Tcl_ResetResult(interp);
+	    break;
 	 }
-	 resume_spice();
+	 Tcl_SetObjResult(interp, Tcl_NewStringObj(msg, -1));
+	 free(msg);
 	 break;
 
       case StatusIdx:
@@ -650,6 +1046,40 @@ process_result:
 	    case SPICE_READY:
 	       Tcl_SetResult(interp, "ready", NULL);
 	       break;
+	 }
+	 break;
+
+      case ProgressIdx:
+	 Tcl_SetObjResult(interp, Tcl_NewDoubleObj(spicetime));
+	 break;
+
+      case CommandIdx:
+	 if (objc != 3) {
+	    Tcl_WrongNumArgs(interp, 2, objv, "command");
+	    return TCL_ERROR;
+	 }
+	 if (spice_state != SPICE_READY) {
+	    Tcl_SetResult(interp, "Spice process busy or nonexistant", NULL);
+	    return TCL_ERROR;
+	 }
+	 if (simulate_spice(Tcl_GetString(objv[2])) < 0) {
+	    Tcl_SetResult(interp, "ngspice has exited", NULL);
+	    return TCL_ERROR;
+	 }
+	 break;
+
+      case NotifyIdx:
+      case MonitorIdx:
+	 callback = (idx == NotifyIdx) ? &spicenotify : &spicemonitor;
+	 if (objc == 2) {
+	    if (*callback != NULL) Tcl_SetObjResult(interp, *callback);
+	    break;
+	 }
+	 if (*callback != NULL) Tcl_DecrRefCount(*callback);
+	 *callback = NULL;
+	 if (*Tcl_GetString(objv[2]) != '\0') {
+	    *callback = objv[2];
+	    Tcl_IncrRefCount(*callback);
 	 }
 	 break;
 

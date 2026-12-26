@@ -63,7 +63,7 @@ xcircuit_SOURCES = elements.c events.c filelist.c files.c \
 	netlist.c ngspice.c parameter.c python.c \
 	rcfile.c render.c schema.c selection.c svg.c text.c undo.c \
 	tclxcircuit.c tkSimple.c xcircuit.c xtfuncs.c xtgui.c \
-	cairo.c utf8encodings.c
+	cairo.c utf8encodings.c xschem.c
 cairo.$(OBJEXT) : CFLAGS += -pedantic -Wall -Wextra
 elements.$(OBJEXT) : CFLAGS += -pedantic -Wall -Wextra
 events.$(OBJEXT) : CFLAGS += -pedantic -Wall -Wextra

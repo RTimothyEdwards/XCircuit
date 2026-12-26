@@ -2,99 +2,164 @@
 # XCircuit Resource setup for TCL
 #--------------------------------
 
-option add *background #a07650 startupFile
-option add *borderwidth 1 startupFile
+# Colors of the windows, menus, and dialogs.  Each palette has a color for:
+#
+#   panel	windows, frames, labels, and menus
+#   button	buttons
+#   active	button or menu item under the pointer, and selected text
+#   text	text on any of the above, and in lists and entries
+#   accent	titles
+#   disabled	text of anything that can't be used
+#   field	lists and entries
+#   trough	background of a scrollbar
+#   corner	the button where the scrollbars of the drawing window meet
+#   bar		the scrollbars of the drawing window
+#
+# "xcircuit::palette <name>" changes the palette at any time.  It can be put
+# in the .xcircuitrc file.  All the colors of one palette must be different.
 
-option add *mainarea.corner.background brown4 startupFile
-option add *message.background beige startupFile
-option add *message1.background beige startupFile
-option add *message2.background beige startupFile
+namespace eval xcircuit {
+   variable palettes
+   variable palettename sage
 
-option add *xcircuit.width 1200 startupFile
-option add *xcircuit.height 930 startupFile
-option add *xcircuit*activeBackground #a07650 startupFile
-option add *xcircuit*foreground #a07650 startupFile
-option add *xcircuit*activeForeground beige startupFile
-option add *xcircuit*font TkDefaultFont startupFile
+   array set palettes {
+      sand {
+	 panel #f5f5dc button #ebe5c8 active #dcc9a0 text #5c4326
+	 accent #8b2500 disabled #a89f88 field #ffffff trough #e4dbbd
+	 bar #d2b48c corner #8c6a42
+      }
+      linen {
+	 panel #faf1e6 button #f1e2d0 active #e6c4a8 text #4a3a30
+	 accent #a0401c disabled #b0a295 field #fffefc trough #ead9c6
+	 bar #cfa888 corner #9c6248
+      }
+      wheat {
+	 panel #ead9b8 button #dfc99e active #c9a972 text #3f2c16
+	 accent #1f3f7f disabled #9c8a68 field #fffdf6 trough #d6c094
+	 bar #b8935c corner #7a5528
+      }
+      sage {
+	 panel #f3f2e2 button #e0e6d0 active #bfd0a8 text #37422f
+	 accent #7a4a1e disabled #9aa38f field #fffffe trough #d5dec4
+	 bar #a3b88a corner #5f7a48
+      }
+   }
+}
 
-option add *xcircuit1.width 900 startupFile
-option add *xcircuit1.height 700 startupFile
-option add *xcircuit1*activeBackground #a07650 startupFile
-option add *xcircuit1*foreground #a07650 startupFile
-option add *xcircuit1*activeForeground beige startupFile
-option add *xcircuit1*font TkDefaultFont startupFile
+# Return a color of the current palette
 
-option add *xcircuit2.width 700 startupFile
-option add *xcircuit2.height 500 startupFile
-option add *xcircuit2*activeBackground #a07650 startupFile
-option add *xcircuit2*foreground #a07650 startupFile
-option add *xcircuit2*activeForeground beige startupFile
-option add *xcircuit2*font TkDefaultFont startupFile
+proc xcircuit::guicolor {role} {
+   variable palettes
+   variable palettename
+   return [dict get $palettes($palettename) $role]
+}
 
-option add *menubar.filebutton*background beige startupFile
-option add *menubar.editbutton*background beige startupFile
-option add *menubar.textbutton*background beige startupFile
-option add *menubar.optionsbutton*background beige startupFile
-option add *menubar.windowbutton*background beige startupFile
-option add *menubar.netlistbutton*background beige startupFile
-option add *menubar*font TkMenuFont startupFile
+# The options that take each color.  A later entry overrides an earlier one.
 
-option add *librarymenu*activeBackground #805630 startupFile
-option add *librarymenu*foreground #805630 startupFile
-option add *librarymenu*activeForeground beige startupFile
-option add *librarymenu*font TkMenuFont startupFile
-option add *librarymenu*background beige startupFile
+proc xcircuit::setcoloroptions {} {
+   foreach {pattern role} {
+	*background			panel
+	*foreground			text
+	*activeBackground		active
+	*activeForeground		text
+	*highlightBackground		panel
+	*highlightColor			text
+	*disabledForeground		disabled
+	*selectBackground		active
+	*selectForeground		text
+	*insertBackground		text
+	*troughColor			trough
+	*selectColor			field
+	*Button.background		button
+	*Scrollbar.background		button
+	*Entry.background		field
+	*disabledBackground		panel
+	*readonlyBackground		panel
+	*Listbox.background		field
+	*Text.background		field
+	*Menu.selectColor		text
+	*mainarea.sbleft.background	trough
+	*mainarea.sbbottom.background	trough
+	*mainarea.corner.background	corner
+	*listwin.sb.background		trough
+	*barcolor			bar
+   } {
+      option add $pattern [xcircuit::guicolor $role] startupFile
+   }
+}
 
-option add *pagemenu*activeBackground #805630 startupFile
-option add *pagemenu*foreground #805630 startupFile
-option add *pagemenu*activeForeground beige startupFile
-option add *pagemenu*font TkMenuFont startupFile
-option add *pagemenu*background beige startupFile
+# Give the console window the same colors, if there is one
 
-option add *filelist*activeBackground #805630 startupFile
-option add *filelist*foreground #805630 startupFile
-option add *filelist*background white startupFile
-option add *filelist*activeForeground beige startupFile
-option add *filelist*font TkDefaultFont startupFile
-option add *filelist*txt*font TkFixedFont startupFile
+proc xcircuit::colorconsole {} {
+   catch {xcircuit::consolecolors [xcircuit::guicolor panel] \
+	[xcircuit::guicolor button] [xcircuit::guicolor active] \
+	[xcircuit::guicolor text] [xcircuit::guicolor trough]}
+}
 
-option add *output*activeBackground #805630 startupFile
-option add *output*foreground #805630 startupFile
-option add *output*background white startupFile
-option add *output*activeForeground beige startupFile
-option add *output*font TkDefaultFont startupFile
-option add *output*txt*font TkFixedFont startupFile
+# Change the palette, including everything that is already on the screen
 
-option add *output.textent.butp.psmenu*background beige startupFile
-option add *output.textent.txtf.sizb.sizemenu*background beige startupFile
-option add *output.textent.buto.orientmenu*background beige startupFile
+proc xcircuit::palette {{name {}}} {
+   variable palettes
+   variable palettename
 
-option add *help*activeBackground #805630 startupFile
-option add *help*foreground #805630 startupFile
-option add *help*background white startupFile
-option add *help*activeForeground beige startupFile
-option add *help*font TkDefaultFont startupFile
-option add *help*txt*font TkFixedFont startupFile
+   if {$name == {}} {return $palettename}
+   if {![info exists palettes($name)]} {
+      error "Unknown palette \"$name\".  Use one of: [lsort [array names palettes]]"
+   }
 
-option add *dialog*activeBackground #805630 startupFile
-option add *dialog*foreground #805630 startupFile
-option add *dialog*background white startupFile
-option add *dialog*activeForeground beige startupFile
-option add *dialog*font TkDefaultFont startupFile
-option add *dialog*txt*font TkFixedFont startupFile
+   # Only replace colors that came from the old palette
 
-option add *makesymbol*activeBackground #805630 startupFile
-option add *makesymbol*foreground #805630 startupFile
-option add *makesymbol*background white startupFile
-option add *makesymbol*activeForeground beige startupFile
-option add *makesymbol*font TkDefaultFont startupFile
-option add *makesymbol*txt*font TkFixedFont startupFile
+   set newcolor [dict create]
+   dict for {role value} $palettes($palettename) {
+      dict set newcolor $value [dict get $palettes($name) $role]
+   }
+   set palettename $name
+   if {[info commands option] == {}} {return $name}	;# Batch mode
+   xcircuit::setcoloroptions
 
-option add *savetech*activeBackground #805630 startupFile
-option add *savetech*foreground #805630 startupFile
-option add *savetech*background white startupFile
-option add *savetech*activeForeground beige startupFile
-option add *savetech*font TkDefaultFont startupFile
-option add *savetech*txt*font TkFixedFont startupFile
+   set widgets .
+   while {[llength $widgets] > 0} {
+      set w [lindex $widgets 0]
+      set widgets [concat [lrange $widgets 1 end] [winfo children $w]]
+      if {[catch {$w configure} settings]} continue
+      foreach setting $settings {
+	 if {[llength $setting] != 5} continue
+	 set value [lindex $setting 4]
+	 if {[dict exists $newcolor $value]} {
+	    $w configure [lindex $setting 0] [dict get $newcolor $value]
+	 }
+      }
+   }
+
+   # The drawing window's scrollbars are drawn by xcircuit
+
+   catch {
+      foreach drawing [config windownames] {
+	 config database [winfo toplevel $drawing]
+      }
+      refresh
+   }
+   xcircuit::colorconsole
+   return $name
+}
+
+if {[info commands option] != {}} {
+
+   xcircuit::setcoloroptions
+
+   option add *borderwidth 1 startupFile
+   option add *font TkDefaultFont startupFile
+   option add *menubar*font TkMenuFont startupFile
+   option add *librarymenu*font TkMenuFont startupFile
+   option add *pagemenu*font TkMenuFont startupFile
+   option add *txt*font TkFixedFont startupFile
+
+   option add *xcircuit.width 1200 startupFile
+   option add *xcircuit.height 930 startupFile
+   option add *xcircuit1.width 900 startupFile
+   option add *xcircuit1.height 700 startupFile
+   option add *xcircuit2.width 700 startupFile
+   option add *xcircuit2.height 500 startupFile
+}
 
 # End of Resource configuration file.

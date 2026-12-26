@@ -535,16 +535,16 @@ proc xcircuit::addpinarranger {w {pinlist {}}} {
 
    catch {
       if {$orderedpins == 0} {
-         button ${w}.bbar.remove -text "Remove Pin" -bg beige -command \
+         button ${w}.bbar.remove -text "Remove Pin" -command \
 	   {xcircuit::removeselectedpin}
       }
-      button ${w}.bbar.moveleft -text "Move Left" -bg beige -command \
+      button ${w}.bbar.moveleft -text "Move Left" -command \
 	{xcircuit::movepinleft}
-      button ${w}.bbar.movetop -text "Move Top" -bg beige -command \
+      button ${w}.bbar.movetop -text "Move Top" -command \
 	{xcircuit::movepintop}
-      button ${w}.bbar.moveright -text "Move Right" -bg beige -command \
+      button ${w}.bbar.moveright -text "Move Right" -command \
 	{xcircuit::movepinright}
-      button ${w}.bbar.movebottom -text "Move Bottom" -bg beige -command \
+      button ${w}.bbar.movebottom -text "Move Bottom" -command \
 	{xcircuit::movepinbottom}
    }
    config suspend false

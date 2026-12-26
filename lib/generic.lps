@@ -89,5 +89,23 @@ mark netname {/Times-Roman cf} ctmk 16 0 1.00 16 24 label
 endgate
 } def
 
+/generic::netvoltage {
+% nonetwork
+<</voltage (V) (xcircuit::simnet {0 0}) pop >> begingate
+1 1.00 0 0 8 8 72 8 3 polygon
+0.8 0.1 0.1 scb
+mark voltage {/Helvetica cf} ctmk 16 0 0.70 12 14 label
+endgate
+} def
+
+/generic::simvalue {
+% nonetwork
+<</@value (?) (xcircuit::simvalue {@expr }) pop /@expr (v\(out\)) >> begingate
+1 1.00 0 0 4 0.000 360.000 xcarc
+mark @expr {/Helvetica cf} ctmk 20 0 0.50 12 16 label
+0.8 0.1 0.1 scb
+mark @value {/Helvetica cf} ctmk 20 0 0.70 12 -12 label
+endgate
+} def
 
 % EndLib

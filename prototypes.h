@@ -266,6 +266,16 @@ extern void importspice(void);
 extern Boolean importspicefile(char *);
 #endif
 
+/* from xschem.c */
+
+extern Boolean importxschem(char *);
+extern Boolean exportxschem(char *);
+extern void go_to_blank_page(int);
+
+/* from tclxcircuit.c */
+
+extern Boolean loadspicefile(char *);
+
 extern char *ridnewline(char *);
 extern void free_single(genericptr);
 extern void reset(objectptr, short);
@@ -695,6 +705,9 @@ extern Genericlist *translateup(Genericlist *, objectptr, objectptr, objinstptr)
 extern Genericlist *addpoly(objectptr, polyptr, Genericlist *);
 extern long zsign(long, long);
 extern Boolean mergenets(objectptr, Genericlist *, Genericlist *);
+extern int checkvalid(objectptr);
+extern char *spice_path(Boolean, char **);
+extern char *spice_net_name(int, Boolean);
 extern void removecall(objectptr, CalllistPtr);
 extern Genericlist *addpin(objectptr, objinstptr, labelptr, Genericlist *);
 extern Genericlist *addglobalpin(objectptr, objinstptr, labelptr, Genericlist *);
@@ -987,6 +1000,9 @@ extern stringpart *stringcopyall(stringpart *, objinstptr);
 extern stringpart *stringcopyback(stringpart *, objinstptr);
 extern stringpart *deletestring(stringpart *, stringpart **, objinstptr);
 extern Genericlist *break_up_bus(labelptr, objinstptr, Genericlist *);
+extern char **expandbundle(char *, int *);
+extern void freebundle(char **, int);
+extern Boolean isbundle(char *);
 extern int sub_bus_idx(labelptr, objinstptr);
 extern Boolean pin_is_bus(labelptr, objinstptr);
 extern int find_cardinal(int, labelptr, objinstptr);

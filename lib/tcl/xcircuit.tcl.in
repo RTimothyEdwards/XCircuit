@@ -203,6 +203,12 @@ if {$envhomedir != {}} {
 }
 unset envhomedir
 
+# Support for reading xschem files, and for simulation with ngspice.
+# These are also needed without a window.
+
+source ${tcllibdir}/xschem.tcl
+source ${tcllibdir}/ngspice.tcl
+
 # Run the xcircuit start function
 
 if {[string length $argv] == 0} {

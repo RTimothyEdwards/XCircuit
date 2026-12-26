@@ -117,7 +117,7 @@ am_xcircuit_OBJECTS = elements.$(OBJEXT) events.$(OBJEXT) \
 	selection.$(OBJEXT) svg.$(OBJEXT) text.$(OBJEXT) \
 	undo.$(OBJEXT) tclxcircuit.$(OBJEXT) tkSimple.$(OBJEXT) \
 	xcircuit.$(OBJEXT) xtfuncs.$(OBJEXT) xtgui.$(OBJEXT) \
-	cairo.$(OBJEXT) utf8encodings.$(OBJEXT)
+	cairo.$(OBJEXT) utf8encodings.$(OBJEXT) xschem.$(OBJEXT)
 xcircuit_OBJECTS = $(am_xcircuit_OBJECTS)
 xcircuit_DEPENDENCIES =
 AM_V_P = $(am__v_P_@AM_V@)
@@ -413,7 +413,7 @@ xcircuit_SOURCES = elements.c events.c filelist.c files.c \
 	netlist.c ngspice.c parameter.c python.c \
 	rcfile.c render.c schema.c selection.c svg.c text.c undo.c \
 	tclxcircuit.c tkSimple.c xcircuit.c xtfuncs.c xtgui.c \
-	cairo.c utf8encodings.c
+	cairo.c utf8encodings.c xschem.c
 
 xcircuit_DEPEND = @SUBLIB@
 xcircuit_LDADD = @SUBLIB@ @STDLIBS@

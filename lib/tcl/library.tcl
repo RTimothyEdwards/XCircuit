@@ -71,12 +71,12 @@ proc makelibmanager {} {
 
    wm protocol .libmgr WM_DELETE_WINDOW {xcircuit::lowermanager}
 
-   label .libmgr.title1 -text "Source Technology File" -foreground "blue"
-   label .libmgr.title2 -text "Target Library Page" -foreground "blue"
-   label .libmgr.title3 -text "Search Directories" -foreground "blue"
+   label .libmgr.title1 -text "Source Technology File" -foreground [xcircuit::guicolor accent]
+   label .libmgr.title2 -text "Target Library Page" -foreground [xcircuit::guicolor accent]
+   label .libmgr.title3 -text "Search Directories" -foreground [xcircuit::guicolor accent]
    frame .libmgr.tblock
 
-   label .libmgr.tblock.title -text "Objects" -foreground "blue"
+   label .libmgr.tblock.title -text "Objects" -foreground [xcircuit::guicolor accent]
 
    menubutton .libmgr.srclib -text "" -menu .libmgr.srclib.menu -relief groove
    menubutton .libmgr.tgtlib -text "" -menu .libmgr.tgtlib.menu -relief groove
@@ -84,10 +84,10 @@ proc makelibmanager {} {
    frame .libmgr.object
    frame .libmgr.search
 
-   listbox .libmgr.object.list -relief groove -background white \
+   listbox .libmgr.object.list -relief groove \
 	-yscrollcommand ".libmgr.object.scroll set" -width 30 \
 	-selectmode extended
-   listbox .libmgr.search.list -relief groove -background white \
+   listbox .libmgr.search.list -relief groove \
 	-yscrollcommand ".libmgr.object.scroll set" -width 30
 
    scrollbar .libmgr.object.scroll -orient vertical \

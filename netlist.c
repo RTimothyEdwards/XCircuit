@@ -97,6 +97,11 @@ static int trace_numnets = 0;
 static short *trace_select = NULL;	/* selection made by tracesheet()   */
 static int trace_selects = 0;
 
+static Boolean is_temp_name(stringpart *);
+void promote_net(objectptr, Genericlist *, int);
+static oparamptr find_index_param(objectptr);
+u_int devindex(objectptr, CalllistPtr);
+
 static char *spice_devname = "X";   /* SPICE subcircuit device name */
 Boolean spice_end = True;	    /* whether or not to write a .end statement */
 ino_t *included_files = NULL;	/* Files included with "%F" escape	*/
@@ -350,6 +355,192 @@ char *GetHierarchy(pushlistptr *stackptr, Boolean canonical)
 }
 
 /*----------------------------------------------------------------------*/
+/* Find where the current drawing is in the hierarchy of the circuit,	*/
+/* for naming nets and devices the way that SPICE does.			*/
+/*									*/
+/* If "up" is TRUE, then leave out the last level.  An expression	*/
+/* parameter needs this when it is evaluated while drawing a symbol, to	*/
+/* get the schematic that the symbol is in.				*/
+/*									*/
+/* Returns the number of levels below the top.  "schem" is set to an	*/
+/* array of the schematics at each level, and "calls" to an array of	*/
+/* the calls from each one to the next.  Both must be freed.  Returns	*/
+/* -1 if the drawing is not part of a circuit.				*/
+/*----------------------------------------------------------------------*/
+
+static int find_levels(Boolean up, objectptr **schem, CalllistPtr **calls)
+{
+    pushlistptr plist, lists[2];
+    objinstptr *insts = NULL;
+    objectptr thisobj;
+    CalllistPtr clist;
+    int i, j, k, number = 0, count, level = 0;
+
+    /* All instances, starting from the top */
+
+    lists[0] = areawin->stack;
+    lists[1] = areawin->hierstack;
+    for (i = 0; i < 2; i++) {
+	for (count = 0, plist = lists[i]; plist != NULL; plist = plist->next) count++;
+	insts = (objinstptr *)realloc(insts, (number + count + 1) * sizeof(objinstptr));
+	for (k = number + count - 1, plist = lists[i]; plist != NULL;
+			plist = plist->next)
+	    insts[k--] = plist->thisinst;
+	number += count;
+    }
+    if (areawin->hierstack == NULL) insts[number++] = areawin->topinstance;
+    if (up) number--;
+
+    *schem = (objectptr *)malloc((number + 1) * sizeof(objectptr));
+    *calls = (CalllistPtr *)malloc((number + 1) * sizeof(CalllistPtr));
+
+    for (j = 0; j < number; j++) {
+	thisobj = insts[j]->thisobject;
+	if (thisobj->schemtype == SECONDARY) thisobj = thisobj->symschem;
+	if (j == 0) {
+	    if (thisobj->schemtype != PRIMARY) break;
+	    (*schem)[0] = thisobj;
+	    continue;
+	}
+
+	/* The same schematic again, or the page belonging to the symbol */
+
+	if (thisobj == (*schem)[level]) continue;
+
+	for (clist = (*schem)[level]->calls; clist != NULL; clist = clist->next)
+	    if (clist->callinst == insts[j]) break;
+	if (clist == NULL) break;
+	(*calls)[level++] = clist;
+	(*schem)[level] = clist->callobj;
+    }
+    free(insts);
+    if (number < 1 || j < number) {
+	free(*schem);
+	free(*calls);
+	return -1;
+    }
+    return level;
+}
+
+/*----------------------------------------------------------------------*/
+/* Get the name of a device as it is in a SPICE netlist.  Returns an	*/
+/* allocated string.							*/
+/*----------------------------------------------------------------------*/
+
+static char *spice_device_name(objectptr cschem, CalllistPtr clist)
+{
+    char *devname, *index, *name;
+    oparamptr ops;
+
+    if (clist->devindex == -1 && clist->arrayindex == NULL) {
+	cleartraversed(cschem);
+	resolve_indices(cschem, FALSE);
+    }
+    devname = (clist->devname == NULL) ? spice_devname : clist->devname;
+    while (isspace(*devname)) devname++;
+
+    ops = find_index_param(clist->callinst->thisobject);
+    if (ops != NULL) ops = match_instance_param(clist->callinst, ops->key);
+
+    if (clist->arrayindex != NULL)
+	index = strdup(clist->arrayindex);
+    else if (ops != NULL && ops->type == XC_STRING)
+	index = textprint(ops->parameter.string, clist->callinst);
+    else
+	index = strdup(d36a(devindex(cschem, clist)));
+
+    name = (char *)malloc(strlen(devname) + strlen(index) + 1);
+    sprintf(name, "%s%s", devname, index);
+    free(index);
+    return name;
+}
+
+/*----------------------------------------------------------------------*/
+/* Get the names of all levels of the hierarchy, such as "x1.x2.", or an */
+/* empty string at the top.  Returns an allocated string.		*/
+/*----------------------------------------------------------------------*/
+
+static char *spice_level_path(objectptr *schem, CalllistPtr *calls, int levels)
+{
+    char *path = strdup(""), *name;
+    int i;
+
+    for (i = 0; i < levels; i++) {
+	name = spice_device_name(schem[i], calls[i]);
+	path = (char *)realloc(path, strlen(path) + strlen(name) + 2);
+	strcat(path, name);
+	strcat(path, ".");
+	free(name);
+    }
+    return path;
+}
+
+/*----------------------------------------------------------------------*/
+/* The same, for the current drawing.  If "top" is not NULL, then set it */
+/* to the name of the schematic at the top.  Returns NULL if this is not */
+/* part of a circuit.							*/
+/*----------------------------------------------------------------------*/
+
+char *spice_path(Boolean up, char **top)
+{
+    objectptr *schem;
+    CalllistPtr *calls;
+    char *path;
+    int levels = find_levels(up, &schem, &calls);
+
+    if (levels < 0) return NULL;
+    path = spice_level_path(schem, calls, levels);
+    if (top != NULL) *top = schem[0]->name;
+    free(schem);
+    free(calls);
+    return path;
+}
+
+/*----------------------------------------------------------------------*/
+/* Get the name that SPICE uses for net "netid" of the current drawing.	*/
+/* A net which is connected to a port of a subcircuit has the name of	*/
+/* the net that is connected to it from above.  Returns an allocated	*/
+/* string, or NULL if this is not part of a circuit.			*/
+/*----------------------------------------------------------------------*/
+
+char *spice_net_name(int netid, Boolean up)
+{
+    objectptr *schem;
+    CalllistPtr *calls;
+    PortlistPtr port, callport;
+    stringpart *ppin;
+    char *path, *net, *name = NULL;
+    int levels = find_levels(up, &schem, &calls);
+
+    if (levels < 0) return NULL;
+
+    while (levels > 0 && netid >= 0) {
+	for (port = schem[levels]->ports; port != NULL; port = port->next)
+	    if (port->netid == netid) break;
+	if (port == NULL) break;
+	for (callport = calls[levels - 1]->ports; callport != NULL;
+			callport = callport->next)
+	    if (callport->portid == port->portid) break;
+	if (callport == NULL) break;
+	netid = callport->netid;
+	levels--;
+    }
+
+    ppin = nettopin(netid, schem[levels], NULL);
+    if (ppin != NULL) {
+	net = textprintsubnet(ppin, NULL, getsubnet(netid, schem[levels]));
+	path = spice_level_path(schem, calls, (netid < 0) ? 0 : levels);
+	name = (char *)malloc(strlen(path) + strlen(net) + 1);
+	sprintf(name, "%s%s", path, net);
+	free(path);
+	free(net);
+    }
+    free(schem);
+    free(calls);
+    return name;
+}
+
+/*----------------------------------------------------------------------*/
 /* Invalidate a netlist.  The invalidation must be referred to the	*/
 /* master schematic, if the object is a secondary schematic.		*/
 /*----------------------------------------------------------------------*/
@@ -523,7 +714,7 @@ int globalmax()
 /* Return the largest net number in an object's netlist			*/
 /*----------------------------------------------------------------------*/
 
-int netmax(objectptr cschem)
+static int object_netmax(objectptr cschem)
 {
    PolylistPtr gp;
    LabellistPtr gl;
@@ -563,6 +754,111 @@ int netmax(objectptr cschem)
 }
 
 /*----------------------------------------------------------------------*/
+/* A symbol uses the net numbers of its schematic.  A pin of the symbol	*/
+/* which is not in the schematic has a net number of its own, which must */
+/* not be used for something else in the schematic.			*/
+/*----------------------------------------------------------------------*/
+
+int netmax(objectptr cschem)
+{
+    int smax = object_netmax(cschem);
+
+    if (cschem->symschem != NULL)
+	smax = max(smax, object_netmax(cschem->symschem));
+    return smax;
+}
+
+/*----------------------------------------------------------------------*/
+/* Handle a pin label which is a bundle, such as "A,B[1:0],2*C".	*/
+/* Each name is found among the nets of "nschem", which is the primary	*/
+/* schematic, or the schematic corresponding to a symbol.  The names	*/
+/* that are not on any other label get a new net.  These are held by	*/
+/* labels which are in the netlist but are not part of the drawing.	*/
+/*									*/
+/* Every net in the resulting bus has the subnet number that goes with	*/
+/* its own name, or -1 if it is not part of a bus.			*/
+/*									*/
+/* Returns a pointer to a static structure, or NULL if the label is not	*/
+/* a bundle.								*/
+/*----------------------------------------------------------------------*/
+
+static Genericlist *bundle_nets(objectptr cschem, objectptr nschem,
+	objinstptr cinst, labelptr clab, int *nextnet)
+{
+    static Genericlist result = {{0}, 0};
+    Genericlist *found, newnet;
+    LabellistPtr hidden;
+    labelptr newlab;
+    label testlab;
+    stringpart teststr;
+    buslist *sbus;
+    char *text, **name;
+    int i, num, netid, subnetid;
+
+    text = textprint(clab->string, cinst);
+    if (!isbundle(text)) {
+	free(text);
+	return NULL;
+    }
+    name = expandbundle(text, &num);
+    free(text);
+    if (num == 0) return NULL;
+
+    if (result.subnets > 0) free(result.net.list);
+    result.subnets = num;
+    result.net.list = (buslist *)malloc(num * sizeof(buslist));
+
+    testlab = *clab;
+    testlab.string = &teststr;
+    teststr.type = TEXT_STRING;
+    teststr.nextpart = NULL;
+
+    for (i = 0; i < num; i++) {
+	teststr.data.string = name[i];
+	netid = 0;
+	subnetid = -1;
+	found = pintonet(nschem, cinst, &testlab);
+	if (found != NULL) {
+	    if (found->subnets == 0)
+		netid = found->net.id;
+	    else {
+		netid = found->net.list->netid;
+		subnetid = found->net.list->subnetid;
+	    }
+	}
+	if (netid == 0) {
+	    if (pin_is_bus(&testlab, cinst))
+		subnetid = sub_bus_idx(&testlab, cinst);
+	    netid = (clab->pin == GLOBAL) ? globalmax() - 1 : (*nextnet)++;
+
+	    newnet.subnets = (subnetid < 0) ? 0 : 1;
+	    if (subnetid < 0)
+		newnet.net.id = netid;
+	    else {
+		newnet.net.list = (buslist *)malloc(sizeof(buslist));
+		newnet.net.list->netid = netid;
+		newnet.net.list->subnetid = subnetid;
+	    }
+
+	    newlab = (labelptr)malloc(sizeof(label));
+	    newlab->type = LABEL;
+	    labeldefaults(newlab, clab->pin, clab->position.x, clab->position.y);
+	    newlab->string->type = TEXT_STRING;
+	    newlab->string->data.string = strdup(name[i]);
+	    if (clab->pin == GLOBAL) addglobalpin(cschem, cinst, newlab, &newnet);
+	    hidden = (LabellistPtr)addpin(cschem, NULL, newlab, &newnet);
+	    if (hidden != NULL) hidden->kind = NETPIN_HIDDEN;
+	    if (subnetid >= 0) free(newnet.net.list);
+	}
+	sbus = result.net.list + i;
+	sbus->netid = netid;
+	sbus->subnetid = subnetid;
+    }
+    freebundle(name, num);
+    return &result;
+}
+
+/*----------------------------------------------------------------------*/
 /* Resolve nets and pins for the indicated object			*/
 /*									*/
 /* When encountering object instances, call gennetlist() on the object  */
@@ -589,6 +885,7 @@ void gennetlist(objinstptr thisinst)
    PolylistPtr plist;
    LabellistPtr lseek;
    Genericlist *netlist, *tmplist, *buspins, *resolved_net, newlist;
+   Boolean is_bundle;
 
    newlist.subnets = 0;
    newlist.net.id = -1;
@@ -747,7 +1044,17 @@ void gennetlist(objinstptr thisinst)
 		  /* Note any overlapping labels. */
 	          netlist = pointtonet(cschem, cinst, &clab->position);
 
-               if (pschem->symschem != NULL && pschem->schemtype == SYMBOL) {
+	       /* A bundle resolves to the nets that are named in it */
+
+	       tmplist = bundle_nets(cschem, (pschem->symschem != NULL
+			&& pschem->schemtype == SYMBOL) ? pschem->symschem :
+			pschem, cinst, clab, &nextnet);
+	       is_bundle = (tmplist != NULL) ? TRUE : FALSE;
+
+	       if (is_bundle)
+		  ;	/* Nothing else to look for */
+
+               else if (pschem->symschem != NULL && pschem->schemtype == SYMBOL) {
 
 		  /* For symbols:  Check that this pin has a		*/
 		  /* corresponding pin in the schematic.  The schematic	*/
@@ -793,7 +1100,8 @@ void gennetlist(objinstptr thisinst)
 
 	       if (clab->pin == LOCAL) {
 	          if (tmplist != NULL) {
-	             addpin(cschem, labinst, clab, tmplist);
+	             lseek = (LabellistPtr)addpin(cschem, labinst, clab, tmplist);
+		     if (is_bundle && lseek != NULL) lseek->kind = NETPIN_BUNDLE;
 	             if (netlist != NULL)
 	                mergenets(pschem, netlist, tmplist);
 	          }
@@ -823,8 +1131,9 @@ void gennetlist(objinstptr thisinst)
 		     tmplist = &newlist;
 	             tmplist->net.id = globalmax() - 1;
 		  }
-	          addglobalpin(cschem, cinst, clab, tmplist);
-	          addpin(cschem, labinst, clab, tmplist);
+		  if (!is_bundle) addglobalpin(cschem, cinst, clab, tmplist);
+		  lseek = (LabellistPtr)addpin(cschem, labinst, clab, tmplist);
+		  if (is_bundle && lseek != NULL) lseek->kind = NETPIN_BUNDLE;
 	          if (netlist != NULL)
 	             mergenets(pschem, netlist, tmplist);
 	       }
@@ -863,6 +1172,7 @@ void gennetlist(objinstptr thisinst)
 
 	       for (lseek = pschem->labels; lseek != NULL; lseek = lseek->next) {
 		  if (lseek->cschem != cschem) continue;
+		  else if (lseek->kind == NETPIN_HIDDEN) continue;
 		  else if ((lseek->cinst != NULL) && (lseek->cinst != cinst))
 		     continue;
 		  olabel = lseek->label;
@@ -957,6 +1267,282 @@ void gennetlist(objinstptr thisinst)
          }
       }
    }
+}
+
+/*----------------------------------------------------------------------*/
+/* Find the parameter of a device that holds its component number.  This	*/
+/* is the one which has a default value of "?".				*/
+/*----------------------------------------------------------------------*/
+
+static oparamptr find_index_param(objectptr thisobj)
+{
+    oparamptr ops;
+
+    for (ops = thisobj->params; ops != NULL; ops = ops->next)
+	if (ops->type == XC_STRING && !textcomp(ops->parameter.string, "?", NULL))
+	    return ops;
+    return NULL;
+}
+
+/*----------------------------------------------------------------------*/
+/* If the component number of an instance is a vector, as in "1[7:0]",	*/
+/* then the instance is an array of devices.  Return an array of the	*/
+/* component numbers "1[7]", "1[6]", ... "1[0]" and set "number" to the	*/
+/* number of devices.  Otherwise return NULL and set "number" to 1.	*/
+/*----------------------------------------------------------------------*/
+
+static char **array_indices(objinstptr thisinst, int *number)
+{
+    oparamptr ops;
+    char *text, *bundle, **name = NULL;
+    int i;
+
+    *number = 1;
+    ops = find_index_param(thisinst->thisobject);
+    if (ops == NULL) return NULL;
+    ops = match_instance_param(thisinst, ops->key);
+    if (ops == NULL || ops->type != XC_STRING) return NULL;
+
+    text = textprint(ops->parameter.string, thisinst);
+    if (strpbrk(text, "[,*:.") != NULL || strchr(text, areawin->buschar) != NULL) {
+
+	/* For devices "M[1:0]", the text is only "[1:0]".  Put something */
+	/* in front of the brackets, or else they are not in the result.  */
+
+	bundle = (char *)malloc(strlen(text) + 2);
+	sprintf(bundle, "%s%s", (*text == '[') ? "?" : "", text);
+	name = expandbundle(bundle, number);
+	free(bundle);
+	for (i = 0; i < *number; i++)
+	    if (*name[i] == '?') memmove(name[i], name[i] + 1, strlen(name[i]));
+
+	if (*number <= 1) {
+	    freebundle(name, *number);
+	    name = NULL;
+	    *number = 1;
+	}
+    }
+    free(text);
+    return name;
+}
+
+/*----------------------------------------------------------------------*/
+/* Check for a "dot" or "circle" symbol.  These are not devices but a	*/
+/* part of the wire.  They can be used on a bus of any size.		*/
+/*----------------------------------------------------------------------*/
+
+static Boolean is_dot(objectptr thisobj)
+{
+    char *name = strstr(thisobj->name, "::");
+
+    if (name == NULL) return FALSE;
+    name += 2;
+    return (!strcmp(name, "dot") || !strcmp(name, "circle")) ? TRUE : FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Where one pin of a "dot" or "circle" symbol is on a bus, connect the	*/
+/* other pins to all wires of that bus.  For single wires, this is done	*/
+/* by addportcall(), or here if "join_all" is TRUE.			*/
+/*----------------------------------------------------------------------*/
+
+static void join_dots(objectptr pschem, Boolean join_all)
+{
+    objectptr sheet, callsymb;
+    objinstptr callinst;
+    LabellistPtr lseek;
+    Genericlist *net, *bus;
+    Matrix locctm;
+    XPoint xpos;
+    int i, pass, pageno = -1;
+
+    for (sheet = pschem; sheet != NULL; sheet = next_secondary(pschem, &pageno)) {
+	for (i = 0; i < sheet->parts; i++) {
+	    if (!IS_OBJINST(*(sheet->plist + i))) continue;
+	    callinst = TOOBJINST(sheet->plist + i);
+	    callsymb = callinst->thisobject;
+	    if (callsymb == pschem || !is_dot(callsymb)) continue;
+
+	    UResetCTM(&locctm);
+	    UPreMultCTM(&locctm, callinst->position, callinst->scale,
+			callinst->rotation);
+
+	    /* Find the bus, then connect the rest */
+
+	    bus = NULL;
+	    for (pass = 0; pass < 2; pass++) {
+		for (lseek = callsymb->labels; lseek != NULL; lseek = lseek->next) {
+		    if (lseek->cschem != callsymb) continue;
+		    UTransformbyCTM(&locctm, &(lseek->label->position), &xpos, 1);
+		    net = pointtonet(sheet, callinst, &xpos);
+		    if (pass == 0) {
+			if (net != NULL && (net->subnets > 0 ||
+				(join_all && bus == NULL))) bus = net;
+		    }
+		    else if (net == NULL)
+			new_tmp_pin(sheet, &xpos, NULL, "ext", bus);
+		    else if (net != bus) {
+			if (net->subnets == 0 && bus->subnets > 0)
+			    promote_net(pschem, net, bus->subnets);
+			mergenets(pschem, net, bus);
+		    }
+		}
+		if (bus == NULL) break;
+	    }
+	}
+    }
+}
+
+/*----------------------------------------------------------------------*/
+/* Find the size of each net that has no name, where the schematic	*/
+/* contains arrays of devices or symbols with buses for pins.  A pin of	*/
+/* size W on an array of N devices has a total size of N * W.  The size	*/
+/* of the net is the smallest total size of all the pins that it is	*/
+/* connected to.  The wires of the net are then divided among the pins,	*/
+/* starting over at the first one when there are not enough.  So, a net	*/
+/* which connects to any single device becomes a single wire.		*/
+/*----------------------------------------------------------------------*/
+
+static void size_unnamed_nets(objectptr pschem)
+{
+    objectptr sheet, callsymb;
+    objinstptr callinst;
+    LabellistPtr lseek;
+    Genericlist *net, onenet;
+    labelptr netlab;
+    Matrix locctm;
+    XPoint xpos;
+    char **name;
+    int *size = NULL, *arrayed = NULL;
+    int nsize = 0, i, pass, pageno, total, number, netid;
+    Boolean has_bus = FALSE;
+
+    /* The first pass is to see if there is anything to do.  Nearly all	*/
+    /* schematics have only single devices and single wires.		*/
+
+    for (pass = 0; pass < 2; pass++) {
+	pageno = -1;
+	for (sheet = pschem; sheet != NULL; sheet = next_secondary(pschem, &pageno)) {
+	    for (i = 0; i < sheet->parts; i++) {
+		if (!IS_OBJINST(*(sheet->plist + i))) continue;
+		callinst = TOOBJINST(sheet->plist + i);
+		if (callinst->style & INST_NONETLIST) continue;
+		callsymb = callinst->thisobject;
+		if (callsymb == pschem || callsymb->symschem == pschem) continue;
+		if (is_dot(callsymb)) continue;
+
+		name = array_indices(callinst, &number);
+		freebundle(name, (name == NULL) ? 0 : number);
+		if (number > 1) has_bus = TRUE;
+
+		if (pass == 1) {
+		    UResetCTM(&locctm);
+		    UPreMultCTM(&locctm, callinst->position, callinst->scale,
+				callinst->rotation);
+		}
+
+		for (lseek = callsymb->labels; lseek != NULL; lseek = lseek->next) {
+		    if (lseek->cschem != callsymb) continue;
+		    else if (lseek->kind == NETPIN_HIDDEN) continue;
+		    else if ((lseek->cinst != NULL) && (lseek->cinst != callinst))
+			continue;
+		    if (lseek->subnets > 1) has_bus = TRUE;
+		    if (pass == 0) continue;
+
+		    UTransformbyCTM(&locctm, &(lseek->label->position), &xpos, 1);
+		    net = pointtonet(sheet, callinst, &xpos);
+		    if (net == NULL)
+			net = make_tmp_pin(sheet, callinst, &xpos,
+				(Genericlist *)lseek);
+		    if (net != NULL && net->subnets == 0 && net->net.id > 0) {
+			netid = net->net.id;
+			if (netid >= nsize) {
+			    int newsize = 2 * netid + 16;
+			    size = (int *)realloc(size, newsize * sizeof(int));
+			    arrayed = (int *)realloc(arrayed, newsize * sizeof(int));
+			    for (; nsize < newsize; nsize++)
+				size[nsize] = arrayed[nsize] = 0;
+			}
+			total = number * max(1, lseek->subnets);
+			if (size[netid] == 0 || total < size[netid])
+			    size[netid] = total;
+			if (number > 1) arrayed[netid] = TRUE;
+		    }
+		    if (lseek->cinst != NULL)
+			while (lseek->next && (lseek->next->label == lseek->label))
+			    lseek = lseek->next;
+		}
+	    }
+	}
+	if (!has_bus) return;
+	if (pass == 0) join_dots(pschem, TRUE);
+    }
+
+    /* A name without bus notation is a single wire, unless all it is	*/
+    /* connected to is the bus pins of single devices.			*/
+
+    for (netid = 1; netid < nsize; netid++) {
+	if (size[netid] <= 1) continue;
+	netlab = NetToLabel(netid, pschem);
+	if (netlab != NULL && !is_temp_name(netlab->string) && arrayed[netid])
+	    continue;
+	onenet.subnets = 0;
+	onenet.net.id = netid;
+	promote_net(pschem, &onenet, size[netid]);
+    }
+    if (size != NULL) free(size);
+    if (arrayed != NULL) free(arrayed);
+}
+
+/*----------------------------------------------------------------------*/
+/* If an instance is marked as not netlistable, but is a symbol with a	*/
+/* schematic, then return the schematic;  otherwise return NULL.  The	*/
+/* instance itself is not in the netlist, but its subcircuit is still	*/
+/* defined, as a device may refer to it by name.			*/
+/*----------------------------------------------------------------------*/
+
+static objectptr ignored_subcircuit(objectptr pschem, genericptr *pgen)
+{
+    objinstptr thisinst;
+    objectptr subschem;
+
+    if (!IS_OBJINST(*pgen)) return NULL;
+    thisinst = TOOBJINST(pgen);
+    if (!(thisinst->style & INST_NONETLIST)) return NULL;
+    subschem = thisinst->thisobject->symschem;
+    if (subschem == NULL || subschem == pschem) return NULL;
+    return (is_page(subschem) >= 0) ? subschem : NULL;
+}
+
+/*----------------------------------------------------------------------*/
+/* Find the part of net "netfrom" which connects to a pin of net	*/
+/* "netto" of one device, where "element" is the position of the device	*/
+/* in the array.  The result is put in "slice", which has the same size	*/
+/* as the pin.  Its list of nets, if any, must be freed.		*/
+/*----------------------------------------------------------------------*/
+
+static void slice_net(Genericlist *slice, Genericlist *netfrom, Genericlist *netto,
+	int element)
+{
+    buslist *sbus;
+    int i, width;
+
+    width = max(1, netto->subnets);
+    slice->subnets = netto->subnets;
+    if (netto->subnets > 0)
+	slice->net.list = (buslist *)malloc(width * sizeof(buslist));
+
+    for (i = 0; i < width; i++) {
+	if (netfrom->subnets > 0)
+	    sbus = netfrom->net.list + (element * width + i) % netfrom->subnets;
+	if (netto->subnets == 0)
+	    slice->net.id = (netfrom->subnets > 0) ? sbus->netid : netfrom->net.id;
+	else {
+	    slice->net.list[i].netid = (netfrom->subnets > 0) ? sbus->netid :
+			netfrom->net.id;
+	    slice->net.list[i].subnetid = (netfrom->subnets > 0) ? sbus->subnetid : -1;
+	}
+    }
 }
 
 /*--------------------------------------------------------------*/
@@ -1113,7 +1699,9 @@ void gencalls(objectptr thisobject)
    PolylistPtr pseek;
    /* CalllistPtr cseek; (jdk) */
    LabellistPtr lseek;
-   Genericlist *netfrom, *netto; /* , *othernet; (jdk) */
+   Genericlist *netfrom, *netto, slice;
+   char **arrayname;
+   int element, number, total;
 
    /* The netlist is always kept in the master schematic */
    pschem = (thisobject->schemtype == SECONDARY) ? thisobject->symschem :
@@ -1121,6 +1709,9 @@ void gencalls(objectptr thisobject)
 
    pschem->traversed = True;	/* This object has been dealt with */
    pschem->valid = True;	/* This object has a valid netlist */
+
+   join_dots(pschem, FALSE);
+   size_unnamed_nets(pschem);
 
    /* We start the loop for schematics but will modify the loop	*/
    /* variable to execute just once in the case of a symbol.	*/
@@ -1145,8 +1736,19 @@ void gencalls(objectptr thisobject)
          if (IS_OBJINST(*cgen)) {
 	    callinst = TOOBJINST(cgen);
 
-	    /* Ignore any instance that is specifically marked non-netlistable */
-	    if (callinst->style & INST_NONETLIST) continue;
+	    /* Ignore any instance that is specifically marked non-netlistable, */
+	    /* except to generate the netlist of the subcircuit itself.		*/
+
+	    if (callinst->style & INST_NONETLIST) {
+	       if ((callobj = ignored_subcircuit(pschem, cgen)) != NULL) {
+		  if (callobj->traversed == False) gencalls(callobj);
+		  callsymb = callinst->thisobject;
+		  for (lseek = callsymb->labels; lseek != NULL; lseek = lseek->next)
+		     if (lseek->kind != NETPIN_HIDDEN)
+			addport(callobj, (Genericlist *)lseek);
+	       }
+	       continue;
+	    }
 
 	    /* Determine where the hierarchy continues downward */
 
@@ -1183,6 +1785,7 @@ void gencalls(objectptr thisobject)
 
 	       for (lseek = pschem->labels; lseek != NULL; lseek = lseek->next) {
 		  if (lseek->cschem != cschem) continue;
+		  else if (lseek->kind == NETPIN_HIDDEN) continue;
 		  else if ((lseek->cinst != NULL) && (lseek->cinst != callinst))
 		     continue;
 	 	  olabel = lseek->label;
@@ -1237,91 +1840,107 @@ void gencalls(objectptr thisobject)
 	       gencalls(callobj);
 
 	    /*----------------------------------------------------------*/
-	    /* Create a call to the object callsymb from object cschem	*/
+	    /* Create a call to the object callsymb from object cschem.	*/
+	    /* If the instance is an array, then create one call for	*/
+	    /* each device.						*/
 	    /*----------------------------------------------------------*/
 
-	    addcall(cschem, callobj, callinst);
+	    arrayname = array_indices(callinst, &number);
 
-	    /*----------------------------------------------------------*/
-	    /* Search again on symbol pins to generate calls to ports. 	*/ 
-	    /*----------------------------------------------------------*/
+	    for (element = number - 1; element >= 0; element--) {
 
-	    UResetCTM(&locctm);
-	    UPreMultCTM(&locctm, callinst->position, callinst->scale,
+	       addcall(cschem, callobj, callinst);
+	       if (arrayname != NULL)
+		  pschem->calls->arrayindex = strdup(arrayname[element]);
+
+	       /*----------------------------------------------------------*/
+	       /* Search again on symbol pins to generate calls to ports. */
+	       /*----------------------------------------------------------*/
+
+	       UResetCTM(&locctm);
+	       UPreMultCTM(&locctm, callinst->position, callinst->scale,
 				callinst->rotation);
 
-	    for (lseek = callsymb->labels; lseek != NULL; lseek = lseek->next) {
-	      /* LabellistPtr slab; (jdk) */
-	      /* labelptr slabel; (jdk) */
+	       for (lseek = callsymb->labels; lseek != NULL; lseek = lseek->next) {
 
-	       if (lseek->cschem != callsymb) continue;
-	       else if ((lseek->cinst != NULL) && (lseek->cinst != callinst))
-		  continue;
+		  if (lseek->cschem != callsymb) continue;
+		  else if (lseek->kind == NETPIN_HIDDEN) continue;
+		  else if ((lseek->cinst != NULL) && (lseek->cinst != callinst))
+		     continue;
 
-	       olabel = lseek->label;
-	       netto = (Genericlist *)lseek;
-	
-	       /* Translate pin position back to object cschem */
-	       UTransformbyCTM(&locctm, &(olabel->position), &xpos, 1);  
+		  olabel = lseek->label;
+		  netto = (Genericlist *)lseek;
 
-	       /* What net in the calling object connects to this point? */
-	       netfrom = pointtonet(cschem, callinst, &xpos);
+		  /* Translate pin position back to object cschem */
+		  UTransformbyCTM(&locctm, &(olabel->position), &xpos, 1);
 
-	       /* If there's no net, we make one */
-	       if (netfrom == NULL)
-		  netfrom = make_tmp_pin(cschem, callinst, &xpos, netto);
+		  /* What net in the calling object connects to this point? */
+		  netfrom = pointtonet(cschem, callinst, &xpos);
 
-	       /* Generate a port call for a global signal if the	*/
-	       /* global label appears in the symbol (9/29/04).  This	*/
-	       /* is a change from previous behavior, which was to not	*/
-	       /* make the call.					*/
+		  /* If there's no net, we make one */
+		  if (netfrom == NULL)
+		     netfrom = make_tmp_pin(cschem, callinst, &xpos, netto);
 
-	       if ((netto->subnets == 0) && (netto->net.id < 0))
-		  mergenets(pschem, netfrom, netto);
+		  /* Generate a port call for a global signal if the	*/
+		  /* global label appears in the symbol (9/29/04).  This	*/
+		  /* is a change from previous behavior, which was to not */
+		  /* make the call.					*/
 
-	       /* Attempt to generate a port in the object.	*/
-	       addport(callobj, netto);
+		  if ((netto->subnets == 0) && (netto->net.id < 0))
+		     mergenets(pschem, netfrom, netto);
 
-	       /* Generate the call to the port */
-	       if (addportcall(pschem, netfrom, netto) == FALSE) {
+		  /* A "dot" on a bus was handled by join_dots() */
 
-		  // If object is "dot" then copy the bus from the
-		  // net to the dot.  The dot takes on whatever
-		  // dimension the bus is.
+		  if (is_dot(callobj) && (netfrom->subnets != netto->subnets))
+		     continue;
 
-		  if (strstr(callobj->name, "::dot") != NULL) {
-		     copy_bus(netto, netfrom);
-		  }
-		  else {
-		     Fprintf(stderr, "Error:  attempt to connect bus size "
-				"%d in %s to bus size %d in %s\n",
+		  /* Attempt to generate a port in the object.	*/
+		  addport(callobj, netto);
+
+		  /* A bus is normally the same size as the pin or, for	*/
+		  /* an array, all of the pins put together.		*/
+
+		  total = number * max(1, netto->subnets);
+		  if ((element == 0) && (netfrom->subnets > 1) &&
+				(callobj->schemtype != TRIVIAL) &&
+				(netfrom->subnets != total) &&
+				((netfrom->subnets > total) ||
+				(total % netfrom->subnets != 0)))
+		     Fprintf(stderr, "Warning:  bus size %d in %s connects to"
+				" bus size %d in %s\n",
 				netfrom->subnets, cschem->name,
-				netto->subnets, callobj->name);
-		  }
+				total, callobj->name);
+
+		  /* Generate the call to the port */
+		  slice_net(&slice, netfrom, netto, element);
+		  addportcall(pschem, &slice, netto);
+		  if (slice.subnets > 0) free(slice.net.list);
+
+		  /* if we've encountered a unique instance, then continue	*/
+		  /* past all other instances using this label.		*/
+		  if (lseek->cinst != NULL)
+		     while (lseek->next && (lseek->next->label == lseek->label))
+			lseek = lseek->next;
 	       }
 
-	       /* if we've encountered a unique instance, then continue	*/
-	       /* past all other instances using this label.		*/
-	       if (lseek->cinst != NULL)
-		  while (lseek->next && (lseek->next->label == lseek->label))
-		     lseek = lseek->next;
+	       /*----------------------------------------------------------*/
+	       /* If after all that, no ports were called, then remove	*/
+	       /* the call to this object instance.  However, we should	*/
+	       /* check for info labels, because the device may produce	*/
+	       /* output for the netlist even if it has no declared	*/
+	       /* ports.  This is irrespective of the presence of pin	*/
+	       /* labels---if the symbol is "trivial", the netlist	*/
+	       /* connections are resolved in the level of the hierarchy */
+	       /* above, and there may be no ports, but the call list	*/
+	       /* must retain the call to ensure that the netlist output */
+	       /* is generated.						*/
+	       /*----------------------------------------------------------*/
+
+	       if (pschem->calls->ports == NULL)
+		  if (pschem->infolabels == FALSE && callsymb->infolabels == FALSE)
+		     removecall(pschem, pschem->calls);	/* Remove the call */
 	    }
-
-	    /*----------------------------------------------------------*/
-	    /* If after all that, no ports were called, then remove the	*/
-	    /* call to this object instance.  However, we should check	*/
-	    /* for info labels, because the device may produce output	*/
-	    /* for the netlist even if it has no declared ports.  This	*/
-	    /* is irrespective of the presence of pin labels---if the	*/
-	    /* symbol is "trivial", the netlist connections are		*/
-	    /* resolved in the level of the hierarchy above, and there	*/
-	    /* may be no ports, but the call list must retain the call	*/
-	    /* to ensure that the netlist output is generated.		*/
-	    /*----------------------------------------------------------*/
-
-	    if (pschem->calls->ports == NULL)
-               if (pschem->infolabels == FALSE)
-	          removecall(pschem, pschem->calls);	/* Remove the call */
+	    if (arrayname != NULL) freebundle(arrayname, number);
          }
       }
    }
@@ -1800,7 +2419,7 @@ Genericlist *new_tmp_pin(objectptr cschem, XPoint *pinpt, char *pinstring,
    strptr = (*newlabel)->string;
    strptr->type = TEXT_STRING;
    if (pinstring != NULL) {
-      strptr->data.string = (char *)malloc(strlen(pinstring));
+      strptr->data.string = (char *)malloc(strlen(pinstring) + 1);
       strcpy(strptr->data.string, pinstring);
    }
    else {
@@ -1876,6 +2495,7 @@ Genericlist *make_tmp_pin(objectptr cschem, objinstptr cinst, XPoint *pinpt,
       for (lseek = pschem->labels; lseek != NULL; lseek = lseek->next) {
 	 if (lseek->cschem != cschem) continue;
 	 else if ((lseek->cinst != NULL) && (lseek->cinst != cinst)) continue;
+	 else if (lseek->kind == NETPIN_HIDDEN) continue;
 	 tmplist = (Genericlist *)lseek;
 	 if (match_buses(netlist, tmplist, MATCH_EXACT)) {
 	    if (proximity(&(lseek->label->position), pinpt))
@@ -1948,6 +2568,7 @@ int searchconnect(XPoint *points, int number, objinstptr cinst, int subnets)
 	 /* Search for connections to pin labels */
 
 	 for (tseek = tobj->labels; tseek != NULL; tseek = tseek->next) {
+	    if (tseek->kind == NETPIN_HIDDEN) continue;
 	    tlab = tseek->label;
 	    UTransformPoints(&(tlab->position), &opinpt, 1, tinst->position,
 				tinst->scale, tinst->rotation);
@@ -2238,6 +2859,21 @@ Boolean mergenetlist(objectptr cschem, Genericlist *testlist,
 }
 
 /*----------------------------------------------------------------------*/
+/* Check if the text of a label is a name generated from a net number,	*/
+/* such as "int5" or "ext5[1,0]".  Those have no leading font record.	*/
+/*----------------------------------------------------------------------*/
+
+static Boolean is_temp_name(stringpart *string)
+{
+    char *text;
+
+    if (string->type != TEXT_STRING) return FALSE;
+    text = string->data.string;
+    if (strncmp(text, "int", 3) && strncmp(text, "ext", 3)) return FALSE;
+    return isdigit(*(text + 3)) ? TRUE : FALSE;
+}
+
+/*----------------------------------------------------------------------*/
 /* Combine two networks in an object's linked-list Netlist 		*/
 /* Parameters: cschem - pointer to object containing netlist		*/
 /*	       orignet - original netlist to be changed			*/
@@ -2326,7 +2962,7 @@ can_merge:
 	 /* Because nets that have been merged away may be re-used later, */
 	 /* change the name of any temporary labels to the new net number */
 
-	 if (llist->label->string->type != FONT_NAME) {
+	 if (is_temp_name(llist->label->string)) {
 	    newtext = llist->label->string->data.string;
 	    if (sscanf(newtext + 3, "%d", &pinnet) == 1) {
 	       if (pinnet == savenet.net.id) {
@@ -2418,6 +3054,8 @@ void removecall(objectptr cschem, CalllistPtr dontcallme)
       ports = ports->next;
       free (savelist);
    }
+   if (dontcallme->devname != NULL) free(dontcallme->devname);
+   if (dontcallme->arrayindex != NULL) free(dontcallme->arrayindex);
    free(dontcallme);
 }
 
@@ -2459,6 +3097,7 @@ Genericlist *addpin(objectptr cschem, objinstptr cinst, labelptr pin,
    newlabel->cschem = cschem;
    newlabel->cinst = cinst;
    newlabel->label = pin;
+   newlabel->kind = NETPIN_NORMAL;
    newlabel->subnets = 0;
    copy_bus((Genericlist *)newlabel, netlist);
 
@@ -2521,6 +3160,7 @@ Genericlist *addglobalpin(objectptr cschem, objinstptr cinst, labelptr pin,
    newlabel->cschem = cschem;
    newlabel->cinst = cinst;
    newlabel->label = new_global_pin(pin, cinst);
+   newlabel->kind = NETPIN_NORMAL;
    newlabel->subnets = 0;
    copy_bus((Genericlist *)newlabel, netlist);
 
@@ -2555,6 +3195,7 @@ void addcall(objectptr cschem, objectptr callobj, objinstptr callinst)
    newcall->callobj = callobj;
    newcall->callinst = callinst;
    newcall->devindex = -1;
+   newcall->arrayindex = NULL;
    newcall->devname = NULL;
    newcall->ports = NULL;
    newcall->next = pschem->calls;
@@ -2793,6 +3434,7 @@ Genericlist *pointtonet(objectptr cschem, objinstptr cinst, XPoint *testpoint)
    for (plab = pschem->labels; plab != NULL; plab = plab->next) {
       if (plab->cschem != cschem) continue;
       else if ((plab->cinst != NULL) && (plab->cinst != cinst)) continue;
+      else if (plab->kind == NETPIN_HIDDEN) continue;
       tpt = &(plab->label->position);
       if (proximity(tpt, testpoint))
 	 return (Genericlist *)plab;
@@ -2932,6 +3574,7 @@ labelptr NetToLabel(int netid, objectptr cschem)
    llist = (netid < 0) ? global_labels : cschem->labels;
 
    for (; llist != NULL; llist = llist->next) {
+      if (llist->kind == NETPIN_BUNDLE) continue;	/* Not the name of a net */
       for (lbus = 0;;) {
          if (llist->subnets == 0) {
 	    locnetid = llist->net.id;
@@ -3038,7 +3681,7 @@ stringpart *nettopin(int netid, objectptr cschem, char *prefix)
 	 /* the actual net number, if it does not match.  This prevents	*/
 	 /* unrelated temp labels from getting the same name.		*/
 
-	 if (pinlab->string->type != FONT_NAME) {
+	 if (is_temp_name(pinlab->string)) {
 	    if (sscanf(pinlab->string->data.string + 3, "%d", &locnetid) == 1) {
 	       if (locnetid != netid) {
 		  newtext = pinlab->string->data.string;
@@ -3131,7 +3774,8 @@ Genericlist *pintonet(objectptr cschem, objinstptr cinst, labelptr testpin)
 
    netlist.subnets = 0;
    for (; seeklabel != NULL; seeklabel = seeklabel->next)
-      if (!stringcomprelaxed(seeklabel->label->string, testpin->string, cinst))
+      if ((seeklabel->kind != NETPIN_BUNDLE) &&
+		!stringcomprelaxed(seeklabel->label->string, testpin->string, cinst))
       {
 	 /* Quick simple case:  no bus */
 	 if (seeklabel->subnets == 0)
@@ -3311,13 +3955,15 @@ Genericlist *nametonet(objectptr cschem, objinstptr cinst, char *netname)
    /* Check against local networks */
 
    for (seeklabel = cschem->labels; seeklabel != NULL; seeklabel = seeklabel->next)
-      if (!stringcomprelaxed(seeklabel->label->string, &newstring, cinst))
+      if ((seeklabel->kind != NETPIN_BUNDLE) &&
+		!stringcomprelaxed(seeklabel->label->string, &newstring, cinst))
          return (Genericlist *)seeklabel;
 
    /* Check against global networks */
 
    for (seeklabel = global_labels; seeklabel != NULL; seeklabel = seeklabel->next)
-      if (!stringcomprelaxed(seeklabel->label->string, &newstring, cinst))
+      if ((seeklabel->kind != NETPIN_BUNDLE) &&
+		!stringcomprelaxed(seeklabel->label->string, &newstring, cinst))
 	 return (Genericlist *)seeklabel;
 
    return NULL;
@@ -3390,6 +4036,23 @@ void freeflatindex()
       fp = fpnext;
    }
    flatrecord = NULL;
+}
+
+/*----------------------------------------------------------------------*/
+/* Get a device index from the text of a component number.  All letters	*/
+/* and numbers are used, as a base-36 number.  Return -1 for any other	*/
+/* text, such as "1[7:0]" or "bias_1".  This is a valid component	*/
+/* number, but it can't be the same as one that is generated.		*/
+/*----------------------------------------------------------------------*/
+
+static int text_to_devindex(char *text)
+{
+    char *endptr;
+    long value;
+
+    value = strtol(text, &endptr, 36);
+    if (*endptr != '\0' || endptr == text) return -1;
+    return (int)(value & 0x7fffffff);
 }
 
 /*---------------------------------------------------------*/
@@ -3576,6 +4239,7 @@ LabellistPtr geninfolist(objectptr cschem, objinstptr cinst, char *mode)
 	    newllist->label = plabel;
 	    newllist->cschem = cschem;
 	    newllist->cinst = cinst;
+	    newllist->kind = NETPIN_NORMAL;
 	    newllist->net.id = j;	/* use this to find the ordering */
 	    newllist->subnets = 0;	/* so free() doesn't screw up */
 
@@ -3718,6 +4382,7 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
    u_int newindex;
    Boolean is_flat = False, is_symbol = False, is_iso = False, is_quoted;
    Boolean do_update = True, include_once = False;
+   Boolean skip_param = False;
    char *locmode, *b36str, *sptr;
    LabellistPtr infolist, infoptr;
    FILE *finclude;
@@ -3777,6 +4442,12 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
       /* interpret all characters after the colon */
       for (++i; i < slen; i++) {
 	 strptr = findstringpart(i, &locpos, plabel->string, cinst);
+
+	 /* For one device of an array, replace the component number, which */
+	 /* is for the whole array.					    */
+
+	 if (skip_param && (locpos >= 0)) continue;
+
 	 if (locpos >= 0) {
 
 	    /* Do for all text characters */
@@ -3945,8 +4616,18 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 		     for (ports = pschem->ports; ports != NULL;
 				ports = ports->next) {
 
-			subnet = getsubnet(ports->netid, pschem);
-			ppin = nettopin(ports->netid, pschem, NULL);
+			/* A pin of the symbol may not be in the schematic */
+
+			if (pschem != cschem && NetToLabel(ports->netid,
+					pschem) == NULL) {
+			   if (NetToLabel(ports->netid, cschem) == NULL) continue;
+			   subnet = getsubnet(ports->netid, cschem);
+			   ppin = nettopin(ports->netid, cschem, NULL);
+			}
+			else {
+			   subnet = getsubnet(ports->netid, pschem);
+			   ppin = nettopin(ports->netid, pschem, NULL);
+			}
 			// NOTE:  _STR is used inside textprintsubnet()
 			pstring = textprintsubnet(ppin, NULL, subnet);
 			if (!strcmp(pstring, _STR2)) {
@@ -4115,14 +4796,11 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 			      /* pointing out the problem with assuming		*/
 			      /* numerical component values.			*/
 
-			      char *endptr;
-			      newindex = (u_int) strtol(strt, &endptr, 36);
-			      if (*endptr != '\0') {
-			         Fprintf(stderr, "Warning:  Use of non-alphanumeric"
-				   " characters in component number \"%s\"\n", strt);
-			      }
-			      clist->devindex = newindex;
-			      for (plist = cfrom->calls; plist; plist = plist->next) {
+			      int textindex = text_to_devindex(strt);
+
+			      if (textindex >= 0) clist->devindex = textindex;
+			      for (plist = cfrom->calls; plist && (textindex >= 0);
+					plist = plist->next) {
 			         if ((plist == clist) ||
 					(plist->callobj != clist->callobj)) continue;
 
@@ -4131,7 +4809,7 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 				 /* 11/22/06---additionally check part numbers,	*/
 				 /* in case the symbol is a component sub-part.	*/
 
-			         if (plist->devindex == newindex) {
+			         if (plist->devindex == textindex) {
 				    if (samepart(plist, clist)) {
 				       Fprintf(stderr, "Warning:  duplicate part number"
 					   " %s%s and %s%s\n", sout, strt, sout, strt);
@@ -4163,9 +4841,20 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 	    switch(strptr->type) {
 	       case PARAM_START:
 		  key = strptr->data.string;
+		  if (clist->arrayindex != NULL) {
+		     ops = find_index_param(cinst->thisobject);
+		     if ((ops != NULL) && !strcmp(ops->key, key)) {
+			if (clist->devname == NULL) clist->devname = strdup(sout);
+			sout = (char *)realloc(sout, strlen(sout) +
+				strlen(clist->arrayindex) + 1);
+			strcat(sout, clist->arrayindex);
+			skip_param = True;
+		     }
+		  }
 		  break;
 	       case PARAM_END:
 		  key = NULL;
+		  skip_param = False;
 		  break;
 	       case RETURN:
 		  sout = (char *)realloc(sout, strlen(sout) + 2);
@@ -4406,6 +5095,7 @@ void topflat(objectptr cschem, objinstptr thisinst, CalllistPtr cfrom,
    loccalls.callobj = cschem;
    loccalls.callinst = thisinst;
    loccalls.devindex = -1;
+   loccalls.arrayindex = NULL;
    loccalls.ports = NULL;
    loccalls.next = NULL;
 
@@ -4555,7 +5245,7 @@ void resolve_devnames(objectptr cschem)
 void resolve_devindex(objectptr cschem, Boolean autonumber)
 {
    CalllistPtr calls;
-   char *stmp, *endptr;
+   char *stmp;
    char *idxtype[] = {"index", "idx", NULL};
    oparamptr ops, ips;
    objinstptr cinst;
@@ -4591,13 +5281,13 @@ void resolve_devindex(objectptr cschem, Boolean autonumber)
 		     /* Not a simple string.  Dump the text. */
 		     char *snew = NULL;
 		     snew = textprint(optr, NULL),
-	             newindex = (u_int) strtol(snew, &endptr, 36);
+	             newindex = text_to_devindex(snew);
 		     free(snew);
 		  }
 		  else {
-	             newindex = (u_int) strtol(optr->data.string, &endptr, 36);
+	             newindex = text_to_devindex(optr->data.string);
 		  }
-	          if (*endptr != '\0') {
+	          if (newindex < 0) {
 		     /* It is possible to get an instance value that is	*/
 		     /* the same as the default, although this normally	*/
 		     /* doesn't happen.  If it does, quietly remove the	*/
@@ -4605,12 +5295,6 @@ void resolve_devindex(objectptr cschem, Boolean autonumber)
 
 		     if (!stringcomp(ops->parameter.string, ips->parameter.string))
 			resolveparams(cinst);
-		     else
-		        Fprintf(stderr, "Warning:  Use of non-alphanumeric"
-				" characters in component \"%s%s\" (instance"
-				" of %s)\n", (calls->devname) ? calls->devname
-				: calls->callobj->name, optr->data.string,
-				calls->callobj->name);
 	          }
 	          else
 		     calls->devindex = newindex; 
@@ -4703,6 +5387,9 @@ void writehierarchy(objectptr cschem, objinstptr thisinst, CalllistPtr cfrom,
    char *locmode = mode, *stsave = NULL, *pstring;
    stringpart *ppin;
    Calllist loccalls;
+   Boolean has_output;
+   objectptr sheet, subschem;
+   int i, pageno = -1;
 
    if (cschem->traversed == True) return;
 
@@ -4711,6 +5398,7 @@ void writehierarchy(objectptr cschem, objinstptr thisinst, CalllistPtr cfrom,
    loccalls.callobj = cschem;
    loccalls.callinst = thisinst;
    loccalls.devindex = -1;
+   loccalls.arrayindex = NULL;
    loccalls.ports = NULL;
    loccalls.next = NULL;
 
@@ -4729,6 +5417,22 @@ void writehierarchy(objectptr cschem, objinstptr thisinst, CalllistPtr cfrom,
       fprintf(fp, "\n");
       free(stsave);
       stsave = NULL;
+   }
+
+   /* Write the subcircuits of instances that are not netlisted */
+
+   if (cschem->schemtype == PRIMARY) {
+      for (sheet = cschem; sheet != NULL; sheet = next_secondary(cschem, &pageno)) {
+	 for (i = 0; i < sheet->parts; i++) {
+	    subschem = ignored_subcircuit(cschem, sheet->plist + i);
+	    if ((subschem != NULL) && (subschem->traversed == False)) {
+	       psubstitute(TOOBJINST(sheet->plist + i));
+	       writehierarchy(subschem, TOOBJINST(sheet->plist + i), &loccalls,
+			fp, mode);
+	       subschem->traversed = True;
+	    }
+	 }
+      }
    }
 
    /* Subcircuits which make no calls or have no devices do not get written */
@@ -4750,9 +5454,13 @@ void writehierarchy(objectptr cschem, objinstptr thisinst, CalllistPtr cfrom,
       }
    }
 
-   /* Info-labels on a schematic (if any) get printed out first	*/
+   /* Info-labels on a schematic (if any) get printed out first.  If there */
+   /* is nothing else on a page, then those are the netlist.		   */
 
-   if ((fp != NULL) && (cschem->calls != NULL)) {
+   has_output = ((cschem->calls != NULL) || (cfrom == NULL) ||
+		(cschem->schemtype == PRIMARY && cschem->infolabels)) ? TRUE : FALSE;
+
+   if ((fp != NULL) && has_output) {
       stsave = parseinfo(NULL, cschem, &loccalls, NULL, mode, FALSE, FALSE);
       if (stsave != NULL) {
 
@@ -4838,7 +5546,7 @@ void writehierarchy(objectptr cschem, objinstptr thisinst, CalllistPtr cfrom,
    /* SPICE output but the schematic does not provide a ".ends"		*/
    /* statement, then add it to the end of the deck.			*/
 
-   if (cschem->calls != NULL) {
+   if (has_output) {
       locmode[modlen] = '-';
       stsave = parseinfo(NULL, cschem, &loccalls, NULL, locmode, FALSE, FALSE);
       if (stsave != NULL) {
@@ -5072,6 +5780,14 @@ void tclhierarchy(objectptr cschem, objinstptr cinst, CalllistPtr cfrom, Tcl_Obj
 				Tcl_NewDoubleObj((double)paramlist->parameter.fvalue));
 		     break;
 		  case XC_STRING:
+		     if (calls->arrayindex != NULL) {
+			oparamptr ips = find_index_param(calls->callinst->thisobject);
+			if (ips && !strcmp(ips->key, paramlist->key)) {
+			   Tcl_ListObjAppendElement(xcinterp, tclparams,
+				Tcl_NewStringObj(calls->arrayindex, -1));
+			   break;
+			}
+		     }
 	             Tcl_ListObjAppendElement(xcinterp, tclparams,
 				TclGetStringParts(paramlist->parameter.string));
 		     break;
@@ -5438,7 +6154,10 @@ int updatenets(objinstptr uinst, Boolean quiet) {
       }
    }
 
-   if (thisobject->labels == NULL && thisobject->polygons == NULL) {
+   /* A schematic may have only text for the netlist (info labels) */
+
+   if (thisobject->labels == NULL && thisobject->polygons == NULL &&
+		thisobject->infolabels == FALSE) {
       if (quiet == FALSE)
          Wprintf("Netlist error:  No netlist elements in object %s",
 		thisobject->name);
@@ -6305,6 +7024,7 @@ void freecalls(CalllistPtr calls)
       ports = pptr;
    }
    if (calls->devname != NULL) free(calls->devname);
+   if (calls->arrayindex != NULL) free(calls->arrayindex);
    free(calls);
 }
 
@@ -6331,6 +7051,10 @@ void freelabellist(LabellistPtr *listtop)
 
    for (labellist = *listtop; labellist != NULL;) {
       llist = labellist->next;
+      if (labellist->kind == NETPIN_HIDDEN) {
+	 freelabel(labellist->label->string);
+	 free(labellist->label);
+      }
       freegenlist((Genericlist *)labellist);
       labellist = llist;
    }
@@ -6458,6 +7182,12 @@ int checkvalid(objectptr cschem)
 	    /* Don't infinitely recurse if object is on its own schematic	*/
 
 	    if (callobj == pschem) continue;
+
+	    /* There is no netlist for an instance which is not netlistable,	*/
+	    /* unless it has a schematic.					*/
+
+	    if ((cinst->style & INST_NONETLIST) &&
+			(ignored_subcircuit(pschem, cgen) == NULL)) continue;
 
 	    /* If there is a symbol, don't check its parts, but check if its	*/
 	    /* netlist has been checkvalid.					*/

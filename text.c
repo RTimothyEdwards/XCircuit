@@ -764,7 +764,7 @@ char *textprintnet(char *prefix, char *pinstring, Genericlist *sublist)
       sprintf(newstr, "%s%d", prefix, sublist->net.id);
    }
    else {	/* just make a comma-separated list */
-      newstr = (char *)malloc(strlen(prefix) + 20 + 3 * sublist->subnets);
+      newstr = (char *)malloc(strlen(prefix) + 20 + 12 * sublist->subnets);
       sbus = sublist->net.list;
       sprintf(newstr, "%s%d%c", prefix, sbus->netid, areawin->buschar);
       for (i = 0; i < sublist->subnets; i++) {
@@ -1089,6 +1089,232 @@ Genericlist *break_up_bus(labelptr blab, objinstptr thisinst, Genericlist *netli
 doneBus:
    free(tptr);
    return (matched == 0) ? NULL : subnets;
+}
+
+/*----------------------------------------------------------------------*/
+/* Routines for bundles.  A bundle is a group of names, separated by	*/
+/* commas.  Each item may be:						*/
+/*									*/
+/*	A		a single name					*/
+/*	A[3:0]		A[3],A[2],A[1],A[0]				*/
+/*	A[3,1]		A[3],A[1]					*/
+/*	A[6:0:2]	A[6],A[4],A[2],A[0]  (start:end:step)		*/
+/*	A[0:1:4:3]	A[0],A[1],A[4],A[5],A[8],A[9]			*/
+/*			(start:end:offset:repetitions)			*/
+/*	A[3..0]		A3,A2,A1,A0 (and the same for the other forms)	*/
+/*	2*A[1:0]	A[1],A[0],A[1],A[0]				*/
+/*	A[1:0]*2	A[1],A[1],A[0],A[0]				*/
+/*	(bundle)	for use with "*"				*/
+/*									*/
+/* The brackets may also be the current bus notation character.	This	*/
+/* is a superset of the notation of a simple bus.			*/
+/*----------------------------------------------------------------------*/
+
+typedef struct {
+    char **name;
+    int number;
+} bundle;
+
+#define MAX_NAMES 65536		/* Guard against, e.g., "A[999999999:0]" */
+
+static Boolean is_bus_start(char c)
+{
+    return (c == '[' || c == areawin->buschar) ? TRUE : FALSE;
+}
+
+static void add_name(bundle *names, char *name)
+{
+    if (names->number >= MAX_NAMES) {
+	free(name);
+	return;
+    }
+    names->name = (char **)realloc(names->name, (names->number + 1) * sizeof(char *));
+    names->name[names->number++] = name;
+}
+
+/*----------------------------------------------------------------------*/
+/* Expand what is between brackets, "text" up to "end".  Returns FALSE	*/
+/* if there is anything but numbers.					*/
+/*----------------------------------------------------------------------*/
+
+static Boolean expand_range(bundle *names, char *base, int baselen,
+	char open, char close, char *text, char *end)
+{
+    int num[4], n, i, j, rep, step;
+    char *next, *name;
+    Boolean dots;
+
+    while (text < end) {
+	dots = FALSE;
+	for (n = 0; n < 4;) {
+	    num[n++] = (int)strtol(text, &next, 10);
+	    if (next == text) return FALSE;
+	    text = next;
+	    if (text >= end || *text == ',') break;
+	    if (text[0] == '.' && text[1] == '.') {
+		dots = TRUE;
+		text += 2;
+	    }
+	    else if (*text == ':' || *text == '-') text++;
+	    else return FALSE;
+	}
+	if (text < end && *text++ != ',') return FALSE;
+
+	if (n == 1) num[1] = num[0];
+	step = (n == 3) ? max(1, abs(num[2])) : 1;
+	rep = (n == 4) ? num[3] : 1;
+	for (i = 0; i < rep && names->number < MAX_NAMES; i++) {
+	    for (j = num[0]; ; j += (num[0] > num[1]) ? -step : step) {
+		if ((num[0] > num[1]) ? (j < num[1]) : (j > num[1])) break;
+		if (names->number >= MAX_NAMES) break;
+		name = (char *)malloc(baselen + 16);
+		strncpy(name, base, baselen);
+		if (dots || baselen == 0)
+		    sprintf(name + baselen, "%d", j + i * ((n == 4) ? num[2] : 0));
+		else
+		    sprintf(name + baselen, "%c%d%c", open,
+				j + i * ((n == 4) ? num[2] : 0), close);
+		add_name(names, name);
+	    }
+	}
+    }
+    return TRUE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Expand a bundle, up to the end of the string or a closing parenthesis.	*/
+/* Returns the position after it.					*/
+/*----------------------------------------------------------------------*/
+
+static char *expand_names(bundle *names, char *text)
+{
+    bundle item;
+    char *start, *end, *bus, *name;
+    int before, after, i, j, len;
+
+    while (1) {
+	item.name = NULL;
+	item.number = 0;
+	before = after = 1;
+
+	while (isspace(*text)) text++;
+
+	/* Repeat all of it: "2*A" */
+
+	for (end = text; isdigit(*end); end++);
+	if (end > text && *end == '*') {
+	    before = atoi(text);
+	    for (text = end + 1; isspace(*text); text++);
+	}
+
+	if (*text == '(' && (areawin->buschar != '(' || !isdigit(*(text + 1)))) {
+	    text = expand_names(&item, text + 1);
+	    if (*text == ')') text++;
+	}
+	else {
+	    start = text;
+	    bus = NULL;
+	    while (*text != '\0' && *text != ',' && *text != '*' && *text != ')') {
+		if (is_bus_start(*text)) {
+		    end = strchr(text, standard_delimiter_end(*text));
+		    if (end == NULL) {
+			text += strlen(text);
+			break;
+		    }
+		    bus = text;
+		    text = end;
+		}
+		text++;
+	    }
+	    for (end = text; end > start && isspace(*(end - 1)); end--);
+
+	    if (bus == NULL || end != strchr(bus, standard_delimiter_end(*bus)) + 1 ||
+			!expand_range(&item, start, (int)(bus - start), *bus,
+			*(end - 1), bus + 1, end - 1)) {
+		while (item.number > 0) free(item.name[--item.number]);
+		len = (int)(end - start);
+		name = (char *)malloc(len + 1);
+		strncpy(name, start, len);
+		name[len] = '\0';
+		add_name(&item, name);
+	    }
+	}
+
+	/* Repeat each one: "A*2" */
+
+	while (isspace(*text)) text++;
+	if (*text == '*') {
+	    after = (int)strtol(text + 1, &end, 10);
+	    for (text = end; isspace(*text); text++);
+	}
+
+	for (; before > 0 && names->number < MAX_NAMES; before--)
+	    for (i = 0; i < item.number; i++)
+		for (j = 0; j < after && names->number < MAX_NAMES; j++)
+		    add_name(names, strdup(item.name[i]));
+
+	while (item.number > 0) free(item.name[--item.number]);
+	if (item.name != NULL) free(item.name);
+
+	if (*text != ',') break;
+	text++;
+    }
+    return text;
+}
+
+/*----------------------------------------------------------------------*/
+/* Expand "text" into an array of names.  The number of names is put in	*/
+/* "number".  The result should be freed with freebundle().		*/
+/*----------------------------------------------------------------------*/
+
+char **expandbundle(char *text, int *number)
+{
+    bundle names;
+
+    names.name = NULL;
+    names.number = 0;
+    expand_names(&names, text);
+    *number = names.number;
+    return names.name;
+}
+
+void freebundle(char **name, int number)
+{
+    while (number > 0) free(name[--number]);
+    if (name != NULL) free(name);
+}
+
+/*----------------------------------------------------------------------*/
+/* Determine if "text" uses any part of the bundle notation which is not	*/
+/* the simple notation for a single bus, as in "A[3:0]" or "A[3,1]".	*/
+/*----------------------------------------------------------------------*/
+
+Boolean isbundle(char *text)
+{
+    char *tptr, *end;
+    int colons;
+
+    for (tptr = text; *tptr != '\0'; tptr++) {
+	if (is_bus_start(*tptr) &&
+		(end = strchr(tptr, standard_delimiter_end(*tptr))) != NULL) {
+	    if (isdigit(*(tptr + 1))) {
+		for (colons = 0; tptr < end; tptr++) {
+		    if (*tptr == ',') colons = 0;
+		    else if (*tptr == ':' && ++colons > 1) return TRUE;
+		    else if (*tptr == '.' && *(tptr + 1) == '.') return TRUE;
+		}
+	    }
+	    tptr = end;
+	}
+	else if (*tptr == ',' && tptr > text && *(tptr + 1) != '\0') return TRUE;
+	else if (*tptr == '*') {
+	    if (isdigit(*(tptr + 1)) && tptr > text) return TRUE;
+	    for (end = tptr; end > text && isdigit(*(end - 1)); end--);
+	    if (end < tptr && (end == text || *(end - 1) == ',' || *(end - 1) == '('))
+		return TRUE;
+	}
+    }
+    return FALSE;
 }
 
 /*----------------------------------------------------------------------*/

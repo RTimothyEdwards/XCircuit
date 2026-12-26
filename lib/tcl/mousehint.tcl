@@ -26,13 +26,13 @@ proc xcircuit::automousehint {window} {
 
 proc xcircuit::mousehint_create {name} {
 
-  frame ${name}.infobar.mousehints -background beige
+  frame ${name}.infobar.mousehints
 
-  label ${name}.infobar.mousehints.title -background beige -foreground brown4 \
+  label ${name}.infobar.mousehints.title -foreground [xcircuit::guicolor accent] \
 	-anchor e -text "Button bindings: "
-  button ${name}.infobar.mousehints.left -background beige -relief groove
-  button ${name}.infobar.mousehints.middle -background beige -relief groove
-  button ${name}.infobar.mousehints.right -background beige -relief groove
+  button ${name}.infobar.mousehints.left -relief groove
+  button ${name}.infobar.mousehints.middle -relief groove
+  button ${name}.infobar.mousehints.right -relief groove
 
   grid ${name}.infobar.mousehints.title -row 0 -column 0 -sticky news
   grid ${name}.infobar.mousehints.left -row 0 -column 1 -sticky news

@@ -424,6 +424,12 @@ ConfigureSimple(
 
     if (simplePtr->background != NULL) {
 	Tk_SetWindowBackground(simplePtr->tkwin, simplePtr->background->pixel);
+
+	/* Show a new color now, not when the window next needs drawing */
+
+	if (Tk_IsMapped(simplePtr->tkwin))
+	    XClearArea(simplePtr->display, Tk_WindowId(simplePtr->tkwin),
+			0, 0, 0, 0, True);
     }
 
     return TCL_OK;

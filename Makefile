@@ -117,7 +117,7 @@ am_xcircuit_OBJECTS = elements.$(OBJEXT) events.$(OBJEXT) \
 	selection.$(OBJEXT) svg.$(OBJEXT) text.$(OBJEXT) \
 	undo.$(OBJEXT) tclxcircuit.$(OBJEXT) tkSimple.$(OBJEXT) \
 	xcircuit.$(OBJEXT) xtfuncs.$(OBJEXT) xtgui.$(OBJEXT) \
-	cairo.$(OBJEXT) utf8encodings.$(OBJEXT)
+	cairo.$(OBJEXT) utf8encodings.$(OBJEXT) xschem.$(OBJEXT)
 xcircuit_OBJECTS = $(am_xcircuit_OBJECTS)
 xcircuit_DEPENDENCIES =
 AM_V_P = $(am__v_P_$(V))
@@ -285,7 +285,7 @@ PKG_CONFIG_LIBDIR =
 PKG_CONFIG_PATH = 
 PYTHON = 
 RANLIB = ranlib
-REVISION = 48
+REVISION = 49
 SET_MAKE = 
 SHDLIB_EXT = .so
 SHELL = /bin/sh
@@ -371,7 +371,7 @@ AM_CFLAGS = $(cairo_CFLAGS) $(fontconfig_CFLAGS) ${GS_CFLAGS}
 
 # Additional files to distribute
 EXTRA_DIST = COPYRIGHT README README.ISOLatin2 README.notes
-FULL_VERSION = 3.10.48
+FULL_VERSION = 3.10.49
 
 # Menudep program generates menudep.h needed by some of the
 # source files for Xcircuit
@@ -413,7 +413,7 @@ xcircuit_SOURCES = elements.c events.c filelist.c files.c \
 	netlist.c ngspice.c parameter.c python.c \
 	rcfile.c render.c schema.c selection.c svg.c text.c undo.c \
 	tclxcircuit.c tkSimple.c xcircuit.c xtfuncs.c xtgui.c \
-	cairo.c utf8encodings.c
+	cairo.c utf8encodings.c xschem.c
 
 xcircuit_DEPEND = spiceparser/libspiceparser.a asg/libasg.a
 xcircuit_LDADD = spiceparser/libspiceparser.a asg/libasg.a 

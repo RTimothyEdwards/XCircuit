@@ -146,14 +146,14 @@ proc xcircuit::autoincr {{value 1} {position first}} {
 #-----------------------------------------------------------------
 
 proc xcircuit::maketextmod {} {
-   toplevel .textmod -bg beige
+   toplevel .textmod
    wm withdraw .textmod
 
-   frame .textmod.title -bg beige
-   label .textmod.title.field -text "Label text modification for:" -bg beige
-   menubutton .textmod.title.type -text "selected text" -bg beige \
+   frame .textmod.title
+   label .textmod.title.field -text "Label text modification for:"
+   menubutton .textmod.title.type -text "selected text" \
 	-menu .textmod.title.type.seltype
-   button .textmod.title.dbut -text "Dismiss" -bg beige -command \
+   button .textmod.title.dbut -text "Dismiss" -command \
 	{wm withdraw .textmod}
 
    menu .textmod.title.type.seltype -tearoff 0
@@ -168,14 +168,14 @@ proc xcircuit::maketextmod {} {
    pack .textmod.title.type -side left -padx 10
    pack .textmod.title.dbut -side right -ipadx 10
 
-   labelframe .textmod.replace -text "Search and Replace" -bg beige
+   labelframe .textmod.replace -text "Search and Replace"
    pack .textmod.replace -side top -fill x -expand true -pady 10
 
-   label .textmod.replace.title1 -text "Search for:" -bg beige
-   entry .textmod.replace.original -bg white
-   label .textmod.replace.title2 -text "Replace with:" -bg beige
-   entry .textmod.replace.new -bg white
-   button .textmod.replace.apply -text "Apply" -bg beige -command \
+   label .textmod.replace.title1 -text "Search for:"
+   entry .textmod.replace.original
+   label .textmod.replace.title2 -text "Replace with:"
+   entry .textmod.replace.new
+   button .textmod.replace.apply -text "Apply" -command \
 	{text_regexp [.textmod.replace.original get] \
 	[.textmod.replace.new get] [.textmod.title.type cget -text]}
 
@@ -187,19 +187,19 @@ proc xcircuit::maketextmod {} {
 
    # Numeric Increment/Decrement
 
-   labelframe .textmod.numeric -text "Embedded Numbers" -bg beige
+   labelframe .textmod.numeric -text "Embedded Numbers"
    pack .textmod.numeric -side top -fill x -expand true
 
-   button .textmod.numeric.incr -text "Increment" -bg beige -command \
+   button .textmod.numeric.incr -text "Increment" -command \
         {xcircuit::textincrement [.textmod.title.type cget -text] \
 	[.textmod.numeric.amount get] [.textmod.numeric.pos cget -text]}
-   button .textmod.numeric.decr -text "Decrement" -bg beige -command \
+   button .textmod.numeric.decr -text "Decrement" -command \
         {xcircuit::textincrement [.textmod.title.type cget -text] \
 	[expr -[.textmod.numeric.amount get]] [.textmod.numeric.pos cget -text]}
-   label .textmod.numeric.title1 -text "Amount: " -bg beige
-   entry .textmod.numeric.amount -bg white
+   label .textmod.numeric.title1 -text "Amount: "
+   entry .textmod.numeric.amount
 
-   menubutton .textmod.numeric.pos -text "first" -bg beige \
+   menubutton .textmod.numeric.pos -text "first" \
 	-menu .textmod.numeric.pos.posmenu
    menu .textmod.numeric.pos.posmenu -tearoff 0
    .textmod.numeric.pos.posmenu add command -label "first" -command \

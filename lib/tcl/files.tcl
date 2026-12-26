@@ -100,10 +100,10 @@ proc xcircuit::promptwriteall {} {
    # Set up the "writeall" window
 
    catch {destroy .writeall}
-   toplevel .writeall -bg beige
-   frame .writeall.tbar -bg beige
-   frame .writeall.list -bg beige
-   frame .writeall.bbar -bg beige
+   toplevel .writeall
+   frame .writeall.tbar
+   frame .writeall.list
+   frame .writeall.bbar
 
    pack .writeall.tbar -side top -padx 5 -pady 5 -fill x
    pack .writeall.list -side top -padx 5 -pady 5 -fill x
@@ -111,17 +111,17 @@ proc xcircuit::promptwriteall {} {
 
    if {$filestowrite == 0} {
       label .writeall.tbar.title -text \
-		"(No modified pages or technologies to write)" -bg \
-		beige -fg gray40
+		"(No modified pages or technologies to write)" \
+		-fg [xcircuit::guicolor disabled]
       pack .writeall.tbar.title -side left
    } else {
       label .writeall.tbar.title -text "Write All Modified Pages and Technologies:" \
-		-bg beige -fg blue
+		-fg [xcircuit::guicolor accent]
       pack .writeall.tbar.title -side left
 
-      label .writeall.list.ftitle -text "Filename" -bg beige -fg brown
-      label .writeall.list.ptitle -text "Pages" -bg beige -fg brown
-      label .writeall.list.wtitle -text "Write?" -bg beige -fg brown
+      label .writeall.list.ftitle -text "Filename" -fg [xcircuit::guicolor accent]
+      label .writeall.list.ptitle -text "Pages" -fg [xcircuit::guicolor accent]
+      label .writeall.list.wtitle -text "Write?" -fg [xcircuit::guicolor accent]
       grid .writeall.list.ftitle -row 0 -column 0 -sticky news
       grid .writeall.list.ptitle -row 0 -column 1 -sticky news
       grid .writeall.list.wtitle -row 0 -column 2 -sticky news
@@ -130,10 +130,10 @@ proc xcircuit::promptwriteall {} {
    set k 0
    foreach j $filelist {
       incr k
-      label .writeall.list.f${k} -text "$j" -anchor w -bg beige
-      frame .writeall.list.pframe${k} -bg beige
+      label .writeall.list.f${k} -text "$j" -anchor w
+      frame .writeall.list.pframe${k}
       set XCOps(cbox${k}) 1
-      checkbutton .writeall.list.cbox${k} -bg beige -variable XCOps(cbox${k})
+      checkbutton .writeall.list.cbox${k} -variable XCOps(cbox${k})
 
       set l 0
       for {set i 1} {$i <= $pages} {incr i} {
@@ -155,10 +155,10 @@ proc xcircuit::promptwriteall {} {
 
    foreach j $techlist {
       incr k
-      label .writeall.list.f${k} -text "$j" -anchor w -bg beige
-      frame .writeall.list.pframe${k} -bg beige
+      label .writeall.list.f${k} -text "$j" -anchor w
+      frame .writeall.list.pframe${k}
       set XCOps(cbox${k}) 1
-      checkbutton .writeall.list.cbox${k} -bg beige -variable XCOps(cbox${k})
+      checkbutton .writeall.list.cbox${k} -variable XCOps(cbox${k})
 
       button .writeall.list.pframe${k}.b1 -text "-" -bg white \
 			-command "set XCOps(technology) $j ; \
@@ -171,10 +171,10 @@ proc xcircuit::promptwriteall {} {
 
    foreach j $badtechslist {
       incr k
-      label .writeall.list.f${k} -text "$j" -anchor w -bg beige -fg gray60
-      frame .writeall.list.pframe${k} -bg beige
+      label .writeall.list.f${k} -text "$j" -anchor w -fg gray60
+      frame .writeall.list.pframe${k}
       set XCOps(cbox${k}) 0
-      checkbutton .writeall.list.cbox${k} -bg beige -variable XCOps(cbox${k})
+      checkbutton .writeall.list.cbox${k} -variable XCOps(cbox${k})
 
       button .writeall.list.pframe${k}.b1 -text "X" -bg white -fg gray60 \
 			-command "set XCOps(technology) $j ; \
@@ -186,18 +186,18 @@ proc xcircuit::promptwriteall {} {
    }
 
    if {$filestowrite > 0} {
-      button .writeall.bbar.okay -text Write -bg beige -command \
+      button .writeall.bbar.okay -text Write -command \
 		{xcircuit::writeall}
       pack .writeall.bbar.okay -side left -ipadx 10 -padx 5
    }
 
    if {$filestowrite < $pages} {
-      button .writeall.bbar.force -text Force -bg beige -command \
+      button .writeall.bbar.force -text Force -command \
 	{xcircuit::forcewriteall}
       pack .writeall.bbar.force -side left -ipadx 10 -padx 5
    }
 
-   button .writeall.bbar.cancel -text Cancel -bg beige -command \
+   button .writeall.bbar.cancel -text Cancel -command \
 	{destroy .writeall}
    pack .writeall.bbar.cancel -side right -ipadx 10 -padx 5
 }

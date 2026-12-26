@@ -2131,6 +2131,59 @@ static objectptr findprimary(char *name, short spage, connectptr connlist,
    return best;
 }
 
+/*------------------------------------------------------*/
+/* Find out if a file is something other than a file	*/
+/* from xcircuit.  Files from xschem always start with	*/
+/* the version.  SPICE netlists can have anything on	*/
+/* the first line, so they are known by the name, or if	*/
+/* there is no useful name, by having a line with one	*/
+/* of the most common SPICE commands.			*/
+/*------------------------------------------------------*/
+
+enum filetypes {FILE_XCIRCUIT, FILE_XSCHEM, FILE_SPICE};
+
+static int getfiletype(FILE *fp, char *filename)
+{
+   static char *spicetypes[] = {"spice", "spc", "spi", "ckt", "sp", "cir",
+	"cdl", NULL};
+   static char *spicewords[] = {".subckt", ".include", ".lib", ".model",
+	".param", ".global", ".control", ".end", NULL};
+   char line[STRSIZE], *lptr, *dot;
+   int i, count, result = FILE_XCIRCUIT;
+
+   dot = strrchr(filename, '.');
+   if ((dot != NULL) && (strchr(dot, '/') != NULL)) dot = NULL;
+
+   for (count = 0; count < 1000 && fgets(line, STRSIZE, fp) != NULL; count++) {
+      for (lptr = line; isspace(*lptr); lptr++);
+      if (*lptr == '\0') continue;
+      if (count == 0 && !strncmp(lptr, "%!", 2)) break;
+      if (!strncmp(lptr, "v {xschem", 9)) {
+	 result = FILE_XSCHEM;
+	 break;
+      }
+      if (dot != NULL) {
+	 if (!strcasecmp(dot, ".sym") || !strcasecmp(dot, ".sch"))
+	    result = FILE_XSCHEM;
+	 for (i = 0; spicetypes[i] != NULL; i++)
+	    if (!strcasecmp(dot + 1, spicetypes[i])) result = FILE_SPICE;
+	 if (result != FILE_XCIRCUIT || !strcasecmp(dot, ".ps") ||
+			!strcasecmp(dot, ".eps") || !strcasecmp(dot, ".lps"))
+	    break;
+      }
+      if (*lptr == '.') {
+	 for (i = 0; spicewords[i] != NULL; i++)
+	    if (!strncasecmp(lptr, spicewords[i], strlen(spicewords[i])))
+	       result = FILE_SPICE;
+	 if (result == FILE_SPICE) break;
+      }
+   }
+   rewind(fp);
+   return result;
+}
+
+/*------------------------------------------------------*/
+
 Boolean loadfile(short mode, int libnum)
 {
    FILE *ps;
@@ -2153,6 +2206,19 @@ Boolean loadfile(short mode, int libnum)
 
    /* Do tilde/variable expansions on filename and open */
    ps = fileopen(_STR, "ps", inname, STRSIZE - 1);
+
+#if defined(TCL_WRAPPER) && !defined(HAVE_PYTHON)
+   /* If this is a schematic from xschem or a SPICE netlist, then import it */
+
+   if (ps != NULL && mode == 0) {
+      int filetype = getfiletype(ps, inname);
+      if (filetype != FILE_XCIRCUIT) {
+	 fclose(ps);
+	 return (filetype == FILE_XSCHEM) ? importxschem(inname) :
+			loadspicefile(inname);
+      }
+   }
+#endif
 
    /* Could possibly be a library file?				*/
    /* (Note---loadfile() has no problems loading libraries	*/
@@ -2260,6 +2326,11 @@ Boolean loadfile(short mode, int libnum)
 	    temppmode = (strstr(temp, "EPSF") != NULL) ? 0 : 1;
          else if (!strcmp(pdchar, "Version:"))
 	    sscanf(temp, "%*c%*s %20s", version);
+	 else if (!strcmp(pdchar, "BusCharacter:")) {
+	    char buschar;
+	    if (sscanf(temp, "%*c%*s %c", &buschar) == 1)
+	       areawin->buschar = buschar;
+	 }
 	 else if (!strcmp(pdchar, "%Pages:")) {
 	    pdchar = advancetoken(temp);
 	    multipage = atoi(pdchar);
@@ -5779,6 +5850,12 @@ void savefile(short mode)
    tdate = time(NULL);
    fprintf(ps, "%%%%CreationDate: %s", asctime(localtime(&tdate)));
    fprintf(ps, "%%%%Pages: %d\n", multipage);
+
+   /* Without this, the notation for buses would depend on the setting	*/
+   /* at the time that the file is read.				*/
+
+   if (areawin->buschar != '(')
+      fprintf(ps, "%%  BusCharacter: %c\n", areawin->buschar);
 
    /* This is just a default value; each bounding box is declared per	*/
    /* page by the DSC "PageBoundingBox" keyword.			*/

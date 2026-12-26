@@ -991,8 +991,14 @@ typedef struct _Labellist
    objectptr cschem;	/* Schematic containing the label	*/
    objinstptr cinst;	/* Specific label instance, if applicable */
    labelptr label;
+   u_char kind;		/* One of the values below			*/
    LabellistPtr next;
 } Labellist;
+
+#define NETPIN_NORMAL	0	/* An ordinary pin label			*/
+#define NETPIN_BUNDLE	1	/* A bundle of nets, such as "A,B[1:0]"	*/
+#define NETPIN_HIDDEN	2	/* Holds the name of a net that is only named	*/
+				/* in a bundle.  It is not part of the drawing. */
 
 /* List of object's networks by (flattened) name */
 
@@ -1025,6 +1031,7 @@ typedef struct _Calllist
    objectptr   callobj;		/* Object of instance called */
    char	       *devname;	/* if non-null, name of device in netlist */
    int         devindex;	/* if non-negative, index of device in netlist */
+   char	       *arrayindex;	/* if non-null, index of one device of an array */
    PortlistPtr ports;
    CalllistPtr next;
 } Calllist;

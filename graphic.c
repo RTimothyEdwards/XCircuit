@@ -278,7 +278,6 @@ void UDrawGraphic(graphicptr gp)
 Imagedata *addnewimage(char *name, int width, int height)
 {
    Imagedata *iptr;
-   int screen = DefaultScreen(dpy);
 
    /* Create the image and store in the global list of images */
 

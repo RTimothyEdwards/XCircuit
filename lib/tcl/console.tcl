@@ -18,3 +18,32 @@ slave alias xcircuit::consoleontop raise .
 # irrevocable exit from xcircuit.
 
 wm protocol . WM_DELETE_WINDOW {tkcon slave slave xcircuit::lowerconsole}
+
+# Give the console the same colors as the other windows.
+
+proc xcircuit_consolecolors {panel button active text trough} {
+   foreach {pattern color} [list *background $panel *foreground $text \
+		*activeBackground $active *activeForeground $text \
+		*highlightBackground $panel *troughColor $trough \
+		*Scrollbar.background $button] {
+      option add $pattern $color startupFile
+   }
+   set widgets .
+   while {[llength $widgets] > 0} {
+      set w [lindex $widgets 0]
+      set widgets [concat [lrange $widgets 1 end] [winfo children $w]]
+      set class [winfo class $w]
+      if {$class == "Text"} {
+	 catch {$w configure -highlightbackground $panel}
+	 continue
+      }
+      set bg $panel
+      if {$class == "Scrollbar"} {set bg $button}
+      foreach {opt color} [list -background $bg -foreground $text \
+		-activebackground $active -activeforeground $text \
+		-highlightbackground $panel -troughcolor $trough] {
+	 catch {$w configure $opt $color}
+      }
+   }
+}
+slave alias xcircuit::consolecolors xcircuit_consolecolors

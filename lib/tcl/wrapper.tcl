@@ -706,8 +706,9 @@ proc xcircuit::setsymschem {} {
 	 schematic {
 	    ${window}.infobar.schem configure -background red -foreground white
 	    if {$symschem == {}} {
-		${window}.infobar.symb configure -background gray70 \
-			-foreground gray40
+		${window}.infobar.symb configure -background \
+			[xcircuit::guicolor trough] -foreground \
+			[xcircuit::guicolor disabled]
 		$m entryconfigure 6 -label "Make Matching Symbol" \
 			-command {xcircuit::promptmakesymbol [page label]}
 		$m entryconfigure 7 -label "Associate With Symbol" \
@@ -725,8 +726,9 @@ proc xcircuit::setsymschem {} {
 	 trivial {
 	    ${window}.infobar.symb configure -foreground white
 	    if {$symschem == {}} {
-		${window}.infobar.schem configure -background gray70 -foreground \
-			gray40
+		${window}.infobar.schem configure -background \
+			[xcircuit::guicolor trough] -foreground \
+			[xcircuit::guicolor disabled]
 		$m entryconfigure 6 -label "Make Matching Schematic" \
 			-command {xcircuit::schematic make}
 		$m entryconfigure 7 -label "Associate With Schematic" \
@@ -954,22 +956,22 @@ xcircuit::tag label {if {%# == 3} {
 # First, set the variables associated with toggle and radio buttons
 set XCOps(filter) 1
 
-toplevel .filelist -bg beige
+toplevel .filelist
 wm title .filelist "File List Window"
 wm group .filelist .
 wm protocol .filelist WM_DELETE_WINDOW {wm withdraw .filelist}
 wm withdraw .filelist
 
 frame .filelist.listwin
-frame .filelist.textent -bg beige
-frame .filelist.bbar	-bg beige
+frame .filelist.textent
+frame .filelist.bbar
 
 pack .filelist.listwin -side top -padx 20 -pady 7 -expand true -fill both
 pack .filelist.textent -side top -padx 20 -pady 7 -fill x
 pack .filelist.bbar -side bottom -padx 20 -pady 7 -fill x
 
 simple .filelist.listwin.win -bg white
-simple .filelist.listwin.sb -width 13 -bg beige
+simple .filelist.listwin.sb -width 13
 
 grid .filelist.listwin.win -row 0 -column 0 -sticky news -padx 1 -pady 1
 grid .filelist.listwin.sb -row 0 -column 1 -sticky ns -padx 1 -pady 1
@@ -977,24 +979,24 @@ grid .filelist.listwin.sb -row 0 -column 1 -sticky ns -padx 1 -pady 1
 grid columnconfigure .filelist.listwin 0 -weight 1 -minsize 100
 grid rowconfigure .filelist.listwin 0 -weight 1 -minsize 100
 
-frame .filelist.textent.title -bg beige
+frame .filelist.textent.title
 pack .filelist.textent.title -side top -fill x
 
-label .filelist.textent.title.field -text "Select file to load:" -bg beige
-label .filelist.textent.title.chklabel -text "Filter" -bg beige
-checkbutton .filelist.textent.title.filter -bg beige -variable XCOps(filter) \
+label .filelist.textent.title.field -text "Select file to load:"
+label .filelist.textent.title.chklabel -text "Filter"
+checkbutton .filelist.textent.title.filter -variable XCOps(filter) \
    -command {event generate .filelist.listwin.win <ButtonPress> -button 3 ; \
 	event generate .filelist.listwin.win <ButtonRelease> -button 3}
 
-entry .filelist.textent.txt -bg white -relief sunken -width 50
+entry .filelist.textent.txt -relief sunken -width 50
 
 pack .filelist.textent.title.filter -side right
 pack .filelist.textent.title.chklabel -side right
 pack .filelist.textent.title.field -side left
 pack .filelist.textent.txt -side bottom -fill x -expand true
 
-button .filelist.bbar.okay -text Okay -bg beige
-button .filelist.bbar.cancel -text Cancel -bg beige -command {wm withdraw .filelist}
+button .filelist.bbar.okay -text Okay
+button .filelist.bbar.cancel -text Cancel -command {wm withdraw .filelist}
 
 pack .filelist.bbar.okay -side left -ipadx 10
 pack .filelist.bbar.cancel -side right -ipadx 10
@@ -1015,28 +1017,29 @@ set XCOps(dmultiple) 0	;# don't save subcircuits with different filenames
 if {[catch {set XCOps(technology)}]} {set XCOps(technology) "(user)"}
 if {[catch {set XCOps(library)}]} {set XCOps(library) "User Library"}
 
-toplevel .output -bg beige
+toplevel .output
 wm title .output "PostScript Output Properties"
 wm group .output .
 wm protocol .output WM_DELETE_WINDOW {wm withdraw .output}
 wm withdraw .output
 
-frame .output.title -bg beige
-frame .output.textent -bg beige
-frame .output.bbar -bg beige
+frame .output.title
+frame .output.textent
+frame .output.bbar
 
 pack .output.title -side top -padx 20 -pady 7 -fill x
 pack .output.textent -side top -padx 20 -pady 7 -fill x
 pack .output.bbar -side bottom -padx 20 -pady 7 -fill x
 
-label .output.title.field -text "PostScript output properties (Page 1):" -bg tan
-checkbutton .output.title.imulti -text "1 schematic" -bg beige \
+label .output.title.field -text "PostScript output properties (Page 1):" \
+	-bg [xcircuit::guicolor active]
+checkbutton .output.title.imulti -text "1 schematic" \
 	-variable XCOps(imultiple) \
 	-command {xcircuit::dolinks ; \
 	if {$XCOps(imultiple) == 1} {.output.textent.txt1 \
 	delete 0 end; .output.textent.but1 configure -text Apply; xcircuit::page \
 	filename {}; focus .output.textent.txt1 ; xcircuit::dolinks }}
-checkbutton .output.title.dmulti -text "0 subcircuits" -bg beige \
+checkbutton .output.title.dmulti -text "0 subcircuits" \
 	-variable XCOps(dmultiple) \
 	-command {xcircuit::dolinks ; .output.textent.but1 configure -text Apply; \
 	if {$XCOps(dmultiple) == 1} {xcircuit::page filename {}; \
@@ -1048,57 +1051,57 @@ pack .output.title.imulti -side right -padx 5
 
 pack .output.title.field -side left
 
-label .output.textent.lab1 -text "Filename:" -bg beige
-label .output.textent.lab2 -text "Page label:" -bg beige
-label .output.textent.lab3 -text "Scale:" -bg beige
-label .output.textent.lab4 -text "Width:" -bg beige
-label .output.textent.lab5 -text "Height:" -bg beige
-label .output.textent.lab6 -text "Orientation:" -bg beige
-label .output.textent.lab7 -text "Mode:" -bg beige
-label .output.textent.lab8 -text "Link to:" -bg beige
+label .output.textent.lab1 -text "Filename:"
+label .output.textent.lab2 -text "Page label:"
+label .output.textent.lab3 -text "Scale:"
+label .output.textent.lab4 -text "Width:"
+label .output.textent.lab5 -text "Height:"
+label .output.textent.lab6 -text "Orientation:"
+label .output.textent.lab7 -text "Mode:"
+label .output.textent.lab8 -text "Link to:"
 
-entry .output.textent.txt1 -bg white -relief sunken -width 20
-entry .output.textent.txt2 -bg white -relief sunken -width 20
-entry .output.textent.txt3 -bg white -relief sunken -width 20
-entry .output.textent.txt4 -bg white -relief sunken -width 20
-entry .output.textent.txt5 -bg white -relief sunken -width 20
+entry .output.textent.txt1 -relief sunken -width 20
+entry .output.textent.txt2 -relief sunken -width 20
+entry .output.textent.txt3 -relief sunken -width 20
+entry .output.textent.txt4 -relief sunken -width 20
+entry .output.textent.txt5 -relief sunken -width 20
 
-menubutton .output.textent.buto -text Portrait -bg beige \
+menubutton .output.textent.buto -text Portrait \
 	-menu .output.textent.buto.orientmenu
-menubutton .output.textent.butp -text "Embedded (EPS)" -bg beige \
+menubutton .output.textent.butp -text "Embedded (EPS)" \
 	-menu .output.textent.butp.psmenu
-menubutton .output.textent.butl -text "(change)" -bg beige \
+menubutton .output.textent.butl -text "(change)" \
 	-menu .output.textent.butl.linksmenu
 
-checkbutton .output.textent.butf -text "Auto-fit" -bg beige \
+checkbutton .output.textent.butf -text "Auto-fit" \
 	-variable XCOps(autofit) -onvalue true -offvalue false \
 	-command {xcircuit::page fit $XCOps(autofit)}
-frame .output.textent.txtf -bg beige
-menubutton .output.textent.txtf.sizb -text "Sizes" -bg beige \
+frame .output.textent.txtf
+menubutton .output.textent.txtf.sizb -text "Sizes" \
 	-menu .output.textent.txtf.sizb.sizemenu
-entry .output.textent.txtf.txtp -bg white -relief sunken -width 14
+entry .output.textent.txtf.txtp -relief sunken -width 14
 
 pack .output.textent.txtf.txtp -side left -fill y
 pack .output.textent.txtf.sizb -side left
 
-button .output.textent.but1 -text Apply -bg beige \
+button .output.textent.but1 -text Apply \
 	-command {xcircuit::page filename [.output.textent.txt1 get]
 	if {[llength [xcircuit::page label]] > 1} {
 	   xcircuit::page label [file root [.output.textent.txt1 get]]};\
 	.output.textent.but1 configure -text Okay}
-button .output.textent.but2 -text Apply -bg beige \
+button .output.textent.but2 -text Apply \
 	-command {xcircuit::page label [.output.textent.txt2 get];\
 	.output.textent.but2 configure -text Okay}
-button .output.textent.but3 -text Apply -bg beige \
+button .output.textent.but3 -text Apply \
 	-command {xcircuit::page scale [.output.textent.txt3 get];\
 	.output.textent.but3 configure -text Okay}
-button .output.textent.but4 -text Apply -bg beige \
+button .output.textent.but4 -text Apply \
 	-command {xcircuit::page width [.output.textent.txt4 get];\
 	.output.textent.but4 configure -text Okay}
-button .output.textent.but5 -text Apply -bg beige \
+button .output.textent.but5 -text Apply \
 	-command {xcircuit::page height [.output.textent.txt5 get];\
 	.output.textent.but5 configure -text Okay}
-button .output.textent.but7 -text Apply -bg beige \
+button .output.textent.but7 -text Apply \
 	-command {xcircuit::page size [.output.textent.txtf.txtp get];\
 	.output.textent.but7 configure -text Okay}
 
@@ -1134,9 +1137,9 @@ grid .output.textent.but5 -row 4 -column 3 -pady 5 -ipadx 10
 
 grid columnconfigure .output.textent 2 -weight 1
 
-button .output.bbar.okay -text Okay -bg beige -command {xcircuit::page save; \
+button .output.bbar.okay -text Okay -command {xcircuit::page save; \
   wm withdraw .output}
-button .output.bbar.cancel -text Cancel -bg beige -command {wm withdraw .output}
+button .output.bbar.cancel -text Cancel -command {wm withdraw .output}
 
 # Setup simple choice menus for page type and orientation
 # First, set the variables associated with the radio buttons. . . 
@@ -1209,17 +1212,17 @@ $m add radio -label "Special" -variable XCOps(sheetsize) -value special}
 
 proc xcircuit::make_parameter_listbox {} {
    if {[catch {wm state .parameter}]} {
-      toplevel .parameter -bg beige
+      toplevel .parameter
       wm group .parameter .
       wm withdraw .parameter
 
-      label .parameter.title -text "Parameters" -bg beige
-      label .parameter.keytitle -text "Key" -bg beige
-      label .parameter.valtitle -text "Value" -bg beige
+      label .parameter.title -text "Parameters"
+      label .parameter.keytitle -text "Key"
+      label .parameter.valtitle -text "Value"
 
-      listbox .parameter.keylist -bg white
-      listbox .parameter.vallist -bg white
-      listbox .parameter.parvals -bg white
+      listbox .parameter.keylist
+      listbox .parameter.vallist
+      listbox .parameter.parvals
 
       # Code to get the listboxes to scroll in synchrony
       bind .parameter.keylist <Button-4> {xcircuit::paramscroll -1}
@@ -1233,14 +1236,14 @@ proc xcircuit::make_parameter_listbox {} {
       bind .parameter.vallist <MouseWheel> {xcircuit::paramscroll %D}
       bind .parameter.parvals <MouseWheel> {xcircuit::paramscroll %D}
 
-      button .parameter.dismiss -text "Dismiss" -bg beige \
+      button .parameter.dismiss -text "Dismiss" \
 		-command {wm withdraw .parameter}
 
-      menubutton .parameter.delete -text "Delete..." -bg beige \
+      menubutton .parameter.delete -text "Delete..." \
 		-menu .parameter.delete.deleteparam
       menu .parameter.delete.deleteparam -tearoff 0
 
-      menubutton .parameter.create -text "New..." -bg beige \
+      menubutton .parameter.create -text "New..." \
 		-menu .parameter.create.newparam
       menu .parameter.create.newparam -tearoff 0
       .parameter.create.newparam add command -label "Substring" -command \
@@ -1250,9 +1253,9 @@ proc xcircuit::make_parameter_listbox {} {
       .parameter.create.newparam add command -label "Expression" -command \
 		"xcircuit::promptmakeparam expression"
 
-      labelframe .parameter.valedit -text "Edit value" -bg beige
-      entry .parameter.valedit.entry -textvariable new_paramval -bg white
-      button .parameter.valedit.apply -text "Apply" -bg beige
+      labelframe .parameter.valedit -text "Edit value"
+      entry .parameter.valedit.entry -textvariable new_paramval
+      button .parameter.valedit.apply -text "Apply"
 
       pack .parameter.valedit.entry -side left -fill x -expand true -padx 2
       pack .parameter.valedit.apply -side top
@@ -1335,18 +1338,18 @@ proc xcircuit::updatedialog {{w dialog}} {
 }
 
 proc xcircuit::makedialogline {dframe textline {w dialog}} {
-   if {[catch {frame .${w}.${dframe} -bg beige}]} {
+   if {[catch {frame .${w}.${dframe}}]} {
       .${w}.${dframe}.title.field configure -text ${textline}
    } else {
       pack .${w}.${dframe} -side top -padx 20 -pady 7 -fill x
 
-      frame .${w}.${dframe}.title -bg beige
-      entry .${w}.${dframe}.txt -bg white -relief sunken -width 50
+      frame .${w}.${dframe}.title
+      entry .${w}.${dframe}.txt -relief sunken -width 50
 
       pack .${w}.${dframe}.title -side top -fill x
       pack .${w}.${dframe}.txt -side bottom -fill x -expand true
 
-      label .${w}.${dframe}.title.field -text ${textline} -bg beige
+      label .${w}.${dframe}.title.field -text ${textline}
       pack .${w}.${dframe}.title.field -side left
    }
 }
@@ -1365,7 +1368,7 @@ proc xcircuit::removedialogline {dframe {w dialog}} {
 
 proc make_simple_dialog {name} {
     set window .${name}
-    toplevel ${window} -bg beige
+    toplevel ${window}
     wm title ${window} "Dialog Box"
     wm group ${window} .
     wm protocol ${window} WM_DELETE_WINDOW [subst {wm withdraw ${window}}]
@@ -1374,14 +1377,14 @@ proc make_simple_dialog {name} {
 
     xcircuit::makedialogline textent "Select file to load:" ${name}
 
-    frame ${window}.bbar	-bg beige
+    frame ${window}.bbar
     pack ${window}.bbar -side bottom -padx 20 -pady 7 -fill x
 
-    button ${window}.bbar.okay -text Okay -bg beige \
+    button ${window}.bbar.okay -text Okay \
 	-command [subst {${window}.bbar.apply invoke ;\
 	wm withdraw ${window}}]
-    button ${window}.bbar.apply -text Apply -bg beige
-    button ${window}.bbar.cancel -text Cancel -bg beige -command \
+    button ${window}.bbar.apply -text Apply
+    button ${window}.bbar.cancel -text Cancel -command \
 		[subst {wm withdraw ${window}}]
 
     bind ${window}.textent.txt <Return> [subst {${window}.bbar.apply invoke}]
@@ -1399,23 +1402,23 @@ proc make_simple_dialog {name} {
 
 proc make_query_dialog {name} {
     set window .${name}
-    toplevel ${window} -bg beige
+    toplevel ${window}
     wm title ${window} "Query Dialog Box"
     wm group ${window} .
     wm protocol ${window} WM_DELETE_WINDOW [subst {wm withdraw ${window}}]
     wm withdraw ${window}
 
-    frame ${window}.title -bg beige
-    frame ${window}.bbar	-bg beige
+    frame ${window}.title
+    frame ${window}.bbar
 
     pack ${window}.title -side top -padx 20 -pady 7 -fill x
     pack ${window}.bbar -side bottom -padx 20 -pady 7 -fill x
 
-    label ${window}.title.field -text "Select:" -bg beige
+    label ${window}.title.field -text "Select:"
     pack ${window}.title.field -side left
 
-    button ${window}.bbar.okay -text Okay -bg beige
-    button ${window}.bbar.cancel -text Cancel -bg beige -command \
+    button ${window}.bbar.okay -text Okay
+    button ${window}.bbar.cancel -text Cancel -command \
 	[subst {wm withdraw ${window}}]
 
     pack ${window}.bbar.okay -side left -ipadx 10
@@ -1880,7 +1883,8 @@ proc xcircuit::promptloadfile {} {
 	{xcircuit::page load [.filelist.textent.txt get] -replace \
 	[.filelist.techself.techselect cget -text] \
 	-target $XCOps(library); wm withdraw .filelist}
-   .filelist.listwin.win configure -data "ps eps"
+   .filelist.listwin.win configure -data \
+	"ps eps sch sym spice spc spi ckt sp cir cdl"
    .filelist.textent.title.field configure -text "Select file to load:"
    .filelist.textent.txt delete 0 end
    xcircuit::popupfilelist
@@ -1898,6 +1902,32 @@ proc xcircuit::promptimportspice {} {
    .filelist.textent.title.field configure -text "Select SPICE file to import:"
    .filelist.textent.txt delete 0 end
    xcircuit::popupfilelist
+}
+
+#----------------------------------------------------------------------
+
+proc xcircuit::promptimportxschem {} {
+   .filelist.bbar.okay configure -command \
+	{xcircuit::page import xschem \
+	[.filelist.textent.txt get]; wm withdraw .filelist}
+   .filelist.listwin.win configure -data "sch sym"
+   .filelist.textent.title.field configure -text "Select xschem file to import:"
+   .filelist.textent.txt delete 0 end
+   xcircuit::popupfilelist
+}
+
+#----------------------------------------------------------------------
+
+proc xcircuit::promptexportxschem {} {
+   .dialog.bbar.okay configure -command \
+	{if {[catch {xcircuit::page export xschem [.dialog.textent.txt get]} \
+	result]} {puts stderr $result} ; wm withdraw .dialog}
+   .dialog.textent.title.field configure -text \
+	"Enter name of xschem schematic to write:"
+   .dialog.textent.txt delete 0 end
+   .dialog.textent.txt insert 0 \
+	"[string map {{ } _ : _} [xcircuit::page label]].sch"
+   xcircuit::popupdialog
 }
 
 #----------------------------------------------------------------------
@@ -2003,7 +2033,7 @@ proc xcircuit::addliblist {w {prompt "Target: "}} {
    global XCOps
 
    frame ${w}.libself
-   label ${w}.libself.title -text $prompt -bg beige
+   label ${w}.libself.title -text $prompt
 
    set liblist [library directory list]
 
@@ -2038,7 +2068,7 @@ proc xcircuit::addtechlist {w {prompt "Technology: "} {endlist {}} {update {fals
    global XCOps
 
    frame ${w}.techself
-   label ${w}.techself.title -text $prompt -bg beige
+   label ${w}.techself.title -text $prompt
 
    set techlist [technology list]
    foreach j $endlist { lappend techlist $j }
@@ -2304,7 +2334,8 @@ proc xcircuit::modebutton {widget} {
    for {set i 0} {$i < [llength $XCOps(tools)]} {incr i 1} {
       set bname [lindex $XCOps(tools) $i]
       ${window}.mainframe.toolbar.b${bname} configure -relief raised \
-		-highlightbackground gray90 -background gray90
+		-highlightbackground [xcircuit::guicolor button] \
+		-background [xcircuit::guicolor button]
    }
    $widget configure -relief solid -highlightbackground green3 -background green3
    if {$XCWinOps(${window},button1) == "Rotate"} {
@@ -2506,6 +2537,7 @@ proc xcircuit::toolbar {value} {
 
 set XCOps(sheetsize) letter
 set XCOps(spiceend)  true
+set XCOps(simwindow) true
 set XCOps(forcenets) true
 set XCOps(hold)      true
 
@@ -2602,6 +2634,8 @@ proc xcircuit::makemenus {window} {
       $m2 add command -label "Import SPICE Deck" -command \
 	{xcircuit::promptimportspice}
    }
+   $m2 add command -label "Import xschem file" -command \
+	{xcircuit::promptimportxschem}
    if {![catch {set XCOps(module,text)}]} {
       $m2 add command -label "Import text" -command {xcircuit::promptimporttext}
    }
@@ -2610,6 +2644,8 @@ proc xcircuit::makemenus {window} {
 
    set m2 [menu $m.exportmenu -tearoff 0]
    $m2 add command -label "Export SVG" -command {svg -fullscale}
+   $m2 add command -label "Export xschem schematic" -command \
+	{xcircuit::promptexportxschem}
 
    set m [menu ${window}.menubar.editbutton.editmenu -tearoff 0]
    $m add command -label "Undo" -command {undo}
@@ -2832,6 +2868,7 @@ proc xcircuit::makemenus {window} {
    $m add check -label "Edit In Place" -variable XCWinOps(${window},editinplace) \
 	-onvalue true -offvalue false -command {xcircuit::config editinplace \
 	$XCWinOps($XCOps(focus),editinplace)}
+   $m add cascade -label "Window Colors" -menu $m.palettemenu
    $m add check -label "Show Pin Positions" \
 	-variable XCWinOps(${window},pinpositions) \
 	-onvalue visible -offvalue invisible -command \
@@ -3060,6 +3097,13 @@ proc xcircuit::makemenus {window} {
    $m3 add radio -label "Normal" -variable XCWinOps(${window},polyedittype) \
 	-value normal -command {xcircuit::config boxedit normal}
 
+   set XCOps(palette) [xcircuit::palette]
+   set m3 [menu $m.palettemenu -tearoff 0]
+   foreach name {sage sand linen wheat} {
+      $m3 add radio -label [string totitle $name] -variable XCOps(palette) \
+		-value $name -command "xcircuit::palette $name"
+   }
+
    set m [menu ${window}.menubar.windowbutton.windowmenu -tearoff 0]
    $m add command -label "Zoom In" -command {zoom 1.5; refresh}
    $m add command -label "Zoom Out" -command {zoom [expr {1 / 1.5}]; refresh}
@@ -3131,6 +3175,16 @@ proc xcircuit::makemenus {window} {
    $m add command -label "Write pcb" -command \
 	{if {$XCOps(forcenets)} {xcircuit::netlist update}; \
 	xcircuit::netlist write pcb pcbnet}
+
+   $m add separator
+   $m add command -label "Simulate with ngspice" -command \
+	{xcircuit::simulate}
+   $m add command -label "Simulate, show live values" -command \
+	{xcircuit::simulate -live}
+   $m add command -label "Stop simulation" -command {xcircuit::simstop}
+   $m add check -label "Show ngspice output" -variable XCOps(simwindow) \
+	-onvalue true -offvalue false -command {xcircuit::sim::showwindow}
+   $m add command -label "Clear simulation values" -command {xcircuit::simclear}
 
    set m2 [menu $m.pinmenu -tearoff 0]
    $m2 add command -label "Normal label" -command {xcircuit::label type normal}
@@ -3336,18 +3390,18 @@ proc scrollboth { lists args } {
 
 proc xcircuit::makehelpwindow {} {
    global XCOps
-   toplevel .help -bg beige
+   toplevel .help
    wm group .help .
    wm withdraw .help
 
-   frame .help.title -bg beige
+   frame .help.title
    frame .help.listwin
 
    pack .help.title -side top -fill x
    pack .help.listwin -side top -fill both -expand true
 
-   label .help.title.field -text "XCircuit Help" -bg beige
-   button .help.title.dbut -text "Dismiss" -bg beige -command {wm withdraw .help}
+   label .help.title.field -text "XCircuit Help"
+   button .help.title.dbut -text "Dismiss" -command {wm withdraw .help}
    pack .help.title.field -side left -padx 10
    pack .help.title.dbut -side right -ipadx 10
 
@@ -3472,6 +3526,7 @@ focus -force $XCOps(focus).mainframe.mainarea.drawing
 # This pops down the interpreter window, if the "console.tcl" script was run.
 #-----------------------------------------------------------------
 
+xcircuit::colorconsole
 catch xcircuit::consoledown
 
 #-----------------------------------------------------------------

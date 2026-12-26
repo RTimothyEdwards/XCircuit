@@ -383,17 +383,17 @@ proc xcircuit::printhelp {} {
 #-----------------------------------------------------------------
 
 proc xcircuit::makehelpwindow {} {
-   toplevel .help -bg beige
+   toplevel .help
    wm withdraw .help
 
-   frame .help.title -bg beige
+   frame .help.title
    frame .help.listwin
 
    pack .help.title -side top -fill x
    pack .help.listwin -side top -fill both -expand true
 
-   label .help.title.field -text "XCircuit Help" -bg beige
-   button .help.title.dbut -text "Dismiss" -bg beige -command {wm withdraw .help}
+   label .help.title.field -text "XCircuit Help"
+   button .help.title.dbut -text "Dismiss" -command {wm withdraw .help}
    pack .help.title.field -side left -padx 10
    pack .help.title.dbut -side right -ipadx 10
 
