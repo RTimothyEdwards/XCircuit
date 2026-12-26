@@ -3146,6 +3146,14 @@ typedef struct _symref {
     struct _symref *next;
 } symref;
 
+/* A port which has not been written yet */
+
+typedef struct {
+    char *name;
+    char dir;
+    double x, y, dx, dy;
+} portplace;
+
 /* What is being written */
 
 typedef struct {
@@ -3156,6 +3164,10 @@ typedef struct {
     int number;
     char **ports;		/* Names of the ports in this schematic	*/
     int nports;
+    portplace *places;		/* Ports to write at the end		*/
+    int nplaces;
+    objectptr page;		/* The schematic that is written	*/
+    Boolean keep_order;		/* Ports are in the right order		*/
     int code, labels;		/* For the names of these symbols	*/
     int nrotated, nscaled, nimages, nsheets, nsymbols;
 } outfile;
@@ -4715,7 +4727,52 @@ static void write_net_name(outfile *out, char *ref, int text_side, double x, dou
     free(attr);
 }
 
-static void write_port(outfile *out, char dir, double x, double y, double dx,
+/* Find the position of a name in the ".subckt" line of a schematic, or	*/
+/* among the pins ("%pname") in the netlist format of its symbol.	*/
+/* Returns -1 if it is not there.					*/
+
+static int port_order(objectptr obj, char *name)
+{
+    genericptr *gen;
+    char *text, *word, *end, *pin;
+    int count, result = -1;
+    Boolean is_line;
+
+    if (obj == NULL) return -1;
+    for (gen = obj->plist; gen < obj->plist + obj->parts && result < 0; gen++) {
+	if (!IS_LABEL(*gen) || TOLABEL(gen)->pin != INFO) continue;
+	text = plain_text(TOLABEL(gen)->string, NULL, FALSE);
+	word = strstr(text, ".subckt");
+	is_line = (word != NULL) ? TRUE : FALSE;
+	if (!is_line) word = text;
+
+	for (count = 0; *word != '\0' && result < 0; count++) {
+	    while (isspace(*word)) word++;
+	    if (is_line)
+		for (end = word; *end != '\0' && !isspace(*end); end++);
+	    else {
+		if ((word = strstr(word, "%p")) == NULL) break;
+		word += 2;
+		if (*word == '"') {
+		    end = strchr(++word, '"');
+		    if (end == NULL) end = word + strlen(word);
+		}
+		else
+		    for (end = word; *end != '\0' && !isspace(*end); end++);
+	    }
+	    pin = strdup(word);
+	    pin[end - word] = '\0';
+	    bus_name(pin);
+	    if (!strcmp(pin, name)) result = count;
+	    free(pin);
+	    word = end;
+	}
+	free(text);
+    }
+    return result;
+}
+
+static void write_pin(outfile *out, char dir, double x, double y, double dx,
 	double dy, char *name)
 {
     if (dir == 'i')
@@ -4723,6 +4780,65 @@ static void write_port(outfile *out, char dir, double x, double y, double dx,
     else
 	write_net_name(out, (dir == 'o') ? "devices/opin.sym" : "devices/iopin.sym",
 		1, x, y, dx, dy, name, FALSE);
+}
+
+/* Write a port, or save it to be written in order.  The order of the ports */
+/* in an xschem netlist is the order in the file, unless there is a symbol. */
+/* Where the order is not known, or the symbol is from xschem, write it now, */
+/* because a net with two names gets the one which is first in the file.    */
+
+static void write_port(outfile *out, char dir, double x, double y, double dx,
+	double dy, char *name)
+{
+    portplace *place;
+
+    if (out->keep_order || (port_order(out->page, name) < 0 &&
+		port_order(out->page->symschem, name) < 0)) {
+	write_pin(out, dir, x, y, dx, dy, name);
+	return;
+    }
+    if (out->nplaces == 0)
+	out->places = (portplace *)malloc(sizeof(portplace));
+    else
+	out->places = (portplace *)realloc(out->places,
+		(out->nplaces + 1) * sizeof(portplace));
+    place = out->places + out->nplaces++;
+    place->name = strdup(name);
+    place->dir = dir;
+    place->x = x;
+    place->y = y;
+    place->dx = dx;
+    place->dy = dy;
+}
+
+/* Write the ports in the order that they have in a netlist from xcircuit */
+
+static void write_all_ports(outfile *out)
+{
+    portplace *place, *next;
+    int i, j, order, best;
+
+    for (i = 0; i < out->nplaces; i++) {
+	next = NULL;
+	best = -1;
+	for (j = 0; j < out->nplaces; j++) {
+	    place = out->places + j;
+	    if (place->name == NULL) continue;
+	    order = port_order(out->page, place->name);
+	    if (order < 0) order = port_order(out->page->symschem, place->name);
+	    if (next == NULL || (order >= 0 && (best < 0 || order < best))) {
+		next = place;
+		best = order;
+	    }
+	}
+	write_pin(out, next->dir, next->x, next->y, next->dx, next->dy,
+			next->name);
+	free(next->name);
+	next->name = NULL;
+    }
+    if (out->nplaces > 0) free(out->places);
+    out->places = NULL;
+    out->nplaces = 0;
 }
 
 static void write_wire(outfile *out, double x1, double y1, double x2, double y2,
@@ -5252,6 +5368,8 @@ static Boolean write_schematic(outfile *out, objectptr page, char *name,
 
     j = is_page(page);
     if (j < 0) return FALSE;
+    out->page = page;
+    out->keep_order = (sym != NULL) ? TRUE : FALSE;
     write_page(out, xobjs.pagelist[j]->pageinst, &m, sym, page->symschem);
     m.f = page->bbox.lowerleft.y;
     for (i = 0; i < xobjs.pages; i++) {
@@ -5265,6 +5383,7 @@ static Boolean write_schematic(outfile *out, objectptr page, char *name,
 	write_page(out, pageinst, &m, sym, page->symschem);
 	m.f += sheet->bbox.lowerleft.y;
     }
+    write_all_ports(out);
     fclose(out->fp);
 
     while (out->number > 0) free(out->names[--out->number]);

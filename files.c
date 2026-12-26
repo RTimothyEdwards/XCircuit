@@ -3722,7 +3722,7 @@ char *continueline(char **buffer)
 void readimagedata(FILE *ps, int width, int height)
 {
    char temp[150], ascbuf[6];
-   int x, y, p, q, r, g, b, ilen;
+   int x, y, p, q, r, g, b, ilen, buflen;
    char *pptr;
    Imagedata *iptr;
    Boolean do_flate = False, do_ascii = False;
@@ -3752,7 +3752,8 @@ void readimagedata(FILE *ps, int width, int height)
    q = 0;
    pptr = temp;
    ilen = 3 * width * height;
-   filtbuf = (u_char *)malloc(ilen + 4);
+   buflen = ilen + 4;
+   filtbuf = (u_char *)malloc(buflen);
 
    if (!do_ascii) {	/* ASCIIHexDecode algorithm */
       q = 0;
@@ -3771,6 +3772,9 @@ void readimagedata(FILE *ps, int width, int height)
       }
    }
    else {		/* ASCII85Decode algorithm */
+      /* Read up to the end mark "~>".  The data may be longer than	*/
+      /* the image, because not every image gets smaller by compression. */
+
       p = 0;
       while (1) {
          ascbuf[0] = *pptr;
@@ -3783,7 +3787,7 @@ void readimagedata(FILE *ps, int width, int height)
          else {
 	    for (y = 1; y < 5; y++) {
 	       if (*pptr == '\n') {
-	          fgets(temp, 149, ps);
+	          if (fgets(temp, 149, ps) == NULL) strcpy(temp, "~>");
 	          pptr = temp;
 	       }
 	       ascbuf[y] = *pptr;
@@ -3800,7 +3804,7 @@ void readimagedata(FILE *ps, int width, int height)
          }
 
          if (*pptr == '\n') {
-	    fgets(temp, 149, ps);
+	    if (fgets(temp, 149, ps) == NULL) strcpy(temp, "~>");
 	    pptr = temp;
          }
 
@@ -3821,11 +3825,14 @@ void readimagedata(FILE *ps, int width, int height)
 	    }
 	 }
 
+	 if (q + 4 > buflen) {
+	    buflen *= 2;
+	    filtbuf = (u_char *)realloc(filtbuf, buflen);
+	 }
          for (y = 0; y < (4 - p); y++) {
 	    filtbuf[q + y] = pixel.b[3 - y];
          }
          q += (4 - p);
-         if (q >= ilen) break;
       }
    }
 
@@ -3834,6 +3841,7 @@ void readimagedata(FILE *ps, int width, int height)
 #ifdef HAVE_LIBZ
    if (do_flate) {
       flatebuf = (char *)malloc(ilen);
+      memset(flatebuf, 0, ilen);
       large_inflate(filtbuf, q, &flatebuf, ilen);
       free(filtbuf);
    }
@@ -5948,12 +5956,20 @@ void savefile(short mode)
       }
    }
 
-   /* write the prolog to the output */
+   /* write the prolog to the output, with the version number of	*/
+   /* the program in place of the word "PROG_VERSION".			*/
 
    for(;;) {
+      char *vptr;
+
       if (fgets(temp, 149, pro) == NULL) break;
       if (!strncmp(temp, "%%EndProlog", 11)) break;
-      fputs(temp, ps);
+      if ((vptr = strstr(temp, "PROG_VERSION")) != NULL) {
+	 *vptr = '\0';
+	 fprintf(ps, "%s%s%s", temp, PROG_VERSION, vptr + 12);
+      }
+      else
+	 fputs(temp, ps);
    }
    fclose(pro);
 

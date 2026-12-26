@@ -332,7 +332,16 @@ proc xcircuit::xsexpr {text} {
 	 if {$char == ")"} {if {[incr depth -1] == 0} break}
       }
       set body [string trim [string range $text $first $end-1]]
-      set body [string trim [string trim $body '\"]]
+      set body [string trim [string trim $body \"]]
+
+      # The whole expression is normally in quotes.  A value inside of it
+      # may have its own, as in '0.29 / 'wp*2'', and needs parentheses.
+
+      if {[regexp {^'([^']*|[^']*[-+*/(,]\s*'.*)'$} $body match inner]} {
+	 set body [string trim $inner]
+      }
+      regsub -all {'\s*([\w.]*)\s*'} $body {\1} body
+      regsub -all {'([^']*)'} $body {(\1)} body
       if {[catch {xcircuit::xschem::calc $body} value]} {
 	 set value '[string map {' {}} $body]'
       }

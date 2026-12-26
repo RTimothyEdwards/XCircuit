@@ -1,7 +1,7 @@
 %%BeginProlog
 %
 %  PostScript prolog for output from xcircuit
-%  Version: 3.9
+%  Version: PROG_VERSION
 %
 %  Electrical circuit (and otherwise general) drawing program
 %
@@ -10,7 +10,7 @@
 %  MultiGiG, Inc. (2004-2012)
 %  Open Circuit Design (2012-2016)
 %
-%%BeginResource: procset XCIRCproc 3.9 1
+%%BeginResource: procset XCIRCproc PROG_VERSION 1
 %
 % supporting definitions --- these are the primary xcircuit types.
 
