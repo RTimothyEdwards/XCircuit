@@ -13,6 +13,12 @@ PACKAGE=xcircuit
 VERSION=`cat ./VERSION | cut -d. -f1-2`
 AM_INIT_AUTOMAKE(${PACKAGE}, ${VERSION})
 
+dnl Do not make "configure" and "Makefile.in" again just because of the file
+dnl dates, which git does not keep.  After changing this file or Makefile.am,
+dnl run "aclocal", "automake --foreign", and "autoconf", or else configure
+dnl with "--enable-maintainer-mode" to have "make" do that when needed.
+AM_MAINTAINER_MODE
+
 dnl Initialize some variables
 SUBDIRS=
 SUBLIB=
