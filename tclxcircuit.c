@@ -2810,7 +2810,9 @@ int xctcl_copy(ClientData clientData, Tcl_Interp *interp,
       else {
 	 if ((result = GetPositionFromList(interp, objv[nidx],
 			&position)) != TCL_OK) {
+      select_invalidate_netlist();
 	    Tcl_SetResult(interp, "Position must be {x y} list", NULL);
+      incr_changes(topobject);
 	    return TCL_ERROR;
 	 }
          position.x -= areawin->save.x;
@@ -5141,6 +5143,7 @@ int xctcl_polygon(ClientData clientData, Tcl_Interp *interp,
 		Tcl_SetResult(interp, "Cannot change number of points.\n", NULL);
 		return TCL_ERROR;
 	    }
+	    if (!nonnetwork(newpoly)) invalidate_netlist(topobject);
 	 }
 	 break;
 

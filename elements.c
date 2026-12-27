@@ -111,7 +111,10 @@ labelptr new_label(objinstptr destinst, stringpart *strptr, int pintype,
 
    calcbboxvalues(locdestinst, (genericptr *)newlab);
    updatepagebounds(destobject);
-   if (dochange != (u_char)0) incr_changes(destobject);
+   if (dochange != (u_char)0) {
+      incr_changes(destobject);
+      if (pintype != False) invalidate_netlist(destobject);
+   }
    return *newlab;
 }
 
@@ -196,6 +199,7 @@ polyptr new_polygon(objinstptr destinst, pointlist *points, int number)
    calcbboxvalues(locdestinst, (genericptr *)newpoly);
    updatepagebounds(destobject);
    incr_changes(destobject);
+   if (!nonnetwork(*newpoly)) invalidate_netlist(destobject);
    return *newpoly;
 }
 
@@ -306,6 +310,7 @@ objinstptr new_objinst(objinstptr destinst, objinstptr srcinst, int x, int y)
    calcbboxvalues(locdestinst, (genericptr *)newobjinst);
    updatepagebounds(destobject);
    incr_changes(destobject);
+   invalidate_netlist(destobject);
    return *newobjinst;
 }
 

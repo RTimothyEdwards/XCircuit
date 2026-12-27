@@ -669,6 +669,17 @@ void register_for_undo(u_int type, u_char mode, objinstptr thisinst, ...)
 }
 
 /*----------------------------------------------------------------------*/
+/* The netlist of a schematic is not valid any more after something in	*/
+/* it was undone or done again.						*/
+/*----------------------------------------------------------------------*/
+
+static void undo_invalidate(Undoptr thisrecord)
+{
+   if (thisrecord->thisinst != NULL)
+      invalidate_netlist(thisrecord->thisinst->thisobject);
+}
+
+/*----------------------------------------------------------------------*/
 /* undo_one_action ---							*/
 /*	Play undo record back one in the stack.				*/
 /*----------------------------------------------------------------------*/
@@ -719,6 +730,10 @@ short undo_one_action()
 
    savemode = eventmode;
    eventmode = UNDO_MODE;
+
+   /* The netlist must not be used with the elements that are changed */
+
+   undo_invalidate(thisrecord);
 
    /* type-dependent part */
 
@@ -1111,6 +1126,7 @@ short undo_one_action()
       thisrecord->idx = -thisrecord->idx;
    }
    areawin = savewindow;
+   undo_invalidate(thisrecord);
    return thisrecord->idx;
 }
 
@@ -1192,6 +1208,10 @@ short redo_one_action()
 
    savemode = eventmode;
    eventmode = UNDO_MODE;
+
+   /* The netlist must not be used with the elements that are changed */
+
+   undo_invalidate(thisrecord);
 
    /* type-dependent part */
 
@@ -1539,6 +1559,7 @@ short redo_one_action()
    }
 
    areawin = savewindow;
+   undo_invalidate(thisrecord);
 
    return thisrecord->idx;
 }
