@@ -563,6 +563,10 @@ proc xcircuit::sim::netvoltage {position} {
 }
 
 proc xcircuit::simnet {{position {0 0}}} {
+   if {$chip::running} {
+      if {[catch {chip::netvoltage $position} value]} {return -code error {}}
+      return [sim::engineering $value]
+   }
    if {$sim::clear} return
    if {[catch {sim::netvoltage $position} value]} {return -code error {}}
    return [sim::engineering $value]

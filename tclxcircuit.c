@@ -1449,6 +1449,8 @@ int xctcl_symschem(ClientData clientData, Tcl_Interp *interp,
 /* (plus other netlist functions)					*/
 /*----------------------------------------------------------------------*/
 
+int GetColorFromObj(Tcl_Interp *, Tcl_Obj *, int *, Boolean);
+
 int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	int objc, Tcl_Obj *const objv[])
 {
@@ -1463,12 +1465,13 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
    static char *subCmds[] = {
       "write", "highlight", "unhighlight", "goto", "get", "select", "parse",
       "position", "make", "connect", "unconnect", "autonumber", "ratsnest",
-      "update", "next", "previous", NULL
+      "update", "next", "previous", "valid", "glow", NULL
    };
    enum SubIdx {
       WriteIdx, HighLightIdx, UnHighLightIdx, GoToIdx, GetIdx, SelectIdx,
 	ParseIdx, PositionIdx, MakeIdx, ConnectIdx, UnConnectIdx,
-	AutoNumberIdx, RatsNestIdx, UpdateIdx, NextIdx, PreviousIdx
+	AutoNumberIdx, RatsNestIdx, UpdateIdx, NextIdx, PreviousIdx,
+	ValidIdx, GlowIdx
    };
 
    if (objc == 1) {
@@ -1505,6 +1508,8 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	 if ((topobject->labels != NULL) || (topobject->polygons != NULL))
 	    valid = True;
 	 break;
+      case ValidIdx: case GlowIdx:
+	 /* These must not change the netlist */
       case NextIdx: case PreviousIdx:
 	 /* These update the netlist only if needed */
 	 valid = True;
@@ -2105,6 +2110,49 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	 slave->symschem = master;
 	 destroynets(master);
 	 break;
+
+      case ValidIdx:		/* was nothing changed since the last update? */
+	 Tcl_SetObjResult(interp,
+		Tcl_NewBooleanObj(checkvalid(topobject) != -1));
+	 break;
+
+      case GlowIdx: {		/* show wires in other colors */
+	 int number, i, *netids, *colors;
+
+	 if (objc != 2 && objc != 3) {
+	    Tcl_WrongNumArgs(interp, 2, objv, "[{netid color ...}]");
+	    return TCL_ERROR;
+	 }
+	 number = 0;
+	 if (objc == 3) {
+	    result = Tcl_ListObjLength(interp, objv[2], &number);
+	    if (result != TCL_OK) return result;
+	 }
+	 if (number % 2 != 0) {
+	    Tcl_SetResult(interp, "Each net must have a color", NULL);
+	    return TCL_ERROR;
+	 }
+	 number /= 2;
+	 netids = (int *)malloc((number + 1) * sizeof(int));
+	 colors = (int *)malloc((number + 1) * sizeof(int));
+	 for (i = 0; i < number; i++) {
+	    Tcl_Obj *lobj;
+
+	    Tcl_ListObjIndex(interp, objv[2], 2 * i, &lobj);
+	    result = Tcl_GetIntFromObj(interp, lobj, netids + i);
+	    if (result != TCL_OK) break;
+	    Tcl_ListObjIndex(interp, objv[2], 2 * i + 1, &lobj);
+	    result = GetColorFromObj(interp, lobj, colors + i, TRUE);
+	    if (result != TCL_OK) break;
+	 }
+	 if (i == number) {
+	    setglow(topobject, number, netids, colors);
+	    drawarea(NULL, NULL, NULL);
+	 }
+	 free(netids);
+	 free(colors);
+	 if (i < number) return TCL_ERROR;
+	 } break;
 
       case UnHighLightIdx:	/* remove network connectivity highlight */
          if (objc == 2) {
@@ -2762,7 +2810,9 @@ int xctcl_move(ClientData clientData, Tcl_Interp *interp,
          position.x -= areawin->save.x;
          position.y -= areawin->save.y;
       }
+      select_invalidate_netlist();
       placeselects(position.x, position.y, NULL);
+      incr_changes(topobject);
    }
    else {
       Tcl_WrongNumArgs(interp, 1, objv, "[relative] {x y}");
@@ -2810,9 +2860,7 @@ int xctcl_copy(ClientData clientData, Tcl_Interp *interp,
       else {
 	 if ((result = GetPositionFromList(interp, objv[nidx],
 			&position)) != TCL_OK) {
-      select_invalidate_netlist();
 	    Tcl_SetResult(interp, "Position must be {x y} list", NULL);
-      incr_changes(topobject);
 	    return TCL_ERROR;
 	 }
          position.x -= areawin->save.x;
@@ -5095,6 +5143,7 @@ int xctcl_polygon(ClientData clientData, Tcl_Interp *interp,
 	    }
 	    newpoly = new_polygon(NULL, &points, npoints);
 	    if (!is_box) newpoly->style |= UNCLOSED;
+	    if (!nonnetwork(newpoly)) invalidate_netlist(topobject);
 	    singlebbox((genericptr *)&newpoly);
 
 	    objPtr = Tcl_NewHandleObj(newpoly);
@@ -5143,7 +5192,6 @@ int xctcl_polygon(ClientData clientData, Tcl_Interp *interp,
 		Tcl_SetResult(interp, "Cannot change number of points.\n", NULL);
 		return TCL_ERROR;
 	    }
-	    if (!nonnetwork(newpoly)) invalidate_netlist(topobject);
 	 }
 	 break;
 

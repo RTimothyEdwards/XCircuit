@@ -695,6 +695,8 @@ extern void copy_bus(Genericlist *, Genericlist *);
 extern Genericlist *is_resolved(genericptr *, pushlistptr, objectptr *);
 extern Boolean highlightnet(objectptr, objinstptr, int, u_char);
 extern void highlightnetlist(objectptr, objinstptr, u_char);
+extern void setglow(objectptr, int, int *, int *);
+extern void drawglow(objectptr);
 extern int pushnetwork(pushlistptr, objectptr);
 extern Boolean match_buses(Genericlist *, Genericlist *, int);
 extern int onsegment(XPoint *, XPoint *, XPoint *);

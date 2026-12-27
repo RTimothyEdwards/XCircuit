@@ -2282,6 +2282,70 @@ void highlightnetlist(objectptr nettop, objinstptr cinst, u_char mode)
 }
 
 /*----------------------------------------------------------------------*/
+/* Draw the wires of some nets in other colors, for example to show the	*/
+/* values from a simulation while it is running.  This does not change	*/
+/* the drawing.								*/
+/*----------------------------------------------------------------------*/
+
+static objectptr glowobject = NULL;	/* The schematic with these nets */
+static int *glowcolors = NULL;		/* Color of each net, or -1 */
+static int glowfirst = 0;		/* Net ID of the first one */
+static int glownets = 0;
+
+/*----------------------------------------------------------------------*/
+/* Set the colors of a number of nets.  All others get their own colors	*/
+/* back.  If number is 0, then there are none.				*/
+/*----------------------------------------------------------------------*/
+
+void setglow(objectptr cschem, int number, int *netids, int *colors)
+{
+   int i, last;
+
+   if (glowcolors != NULL) free(glowcolors);
+   glowcolors = NULL;
+   glowobject = NULL;
+   if (number == 0) return;
+
+   glowfirst = last = netids[0];
+   for (i = 1; i < number; i++) {
+      if (netids[i] < glowfirst) glowfirst = netids[i];
+      if (netids[i] > last) last = netids[i];
+   }
+   glownets = last - glowfirst + 1;
+   glowcolors = (int *)malloc(glownets * sizeof(int));
+   for (i = 0; i < glownets; i++)
+      glowcolors[i] = -1;
+   for (i = 0; i < number; i++)
+      glowcolors[netids[i] - glowfirst] = colors[i];
+   glowobject = cschem;
+}
+
+/*----------------------------------------------------------------------*/
+/* Draw the wires for which there is a color.  The netlist of the	*/
+/* schematic must be valid.						*/
+/*----------------------------------------------------------------------*/
+
+void drawglow(objectptr cschem)
+{
+   PolylistPtr plist;
+   objectptr pschem;
+   int netid, color;
+
+   if (glowobject != cschem || glowcolors == NULL) return;
+   pschem = (cschem->schemtype == SECONDARY) ? cschem->symschem : cschem;
+
+   for (plist = pschem->polygons; plist != NULL; plist = plist->next) {
+      if (plist->cschem != cschem || plist->subnets != 0) continue;
+      netid = plist->net.id - glowfirst;
+      if (netid < 0 || netid >= glownets) continue;
+      color = glowcolors[netid];
+      if (color < 0) continue;
+      XTopSetForeground(color);
+      UDrawPolygon(plist->poly, xobjs.pagelist[areawin->page]->wirewidth);
+   }
+}
+
+/*----------------------------------------------------------------------*/
 /* Push the matrix stack for each object (instance) until the indicated	*/
 /* object is reached.  This works similarly to highlightnet() above, 	*/
 /* but makes calls according to the hierarchy described by the 		*/
@@ -5760,7 +5824,14 @@ void tclhierarchy(objectptr cschem, objinstptr cinst, CalllistPtr cfrom, Tcl_Obj
 	 Tcl_ListObjAppendElement(xcinterp, tclnewcall,
 		Tcl_NewStringObj(calls->callobj->name,
 		strlen(calls->callobj->name)));
-	 
+
+	 /* The handle of the instance identifies the call after the	*/
+	 /* netlist has been generated again.				*/
+
+	 Tcl_ListObjAppendElement(xcinterp, tclnewcall,
+		Tcl_NewStringObj("handle", 6));
+	 Tcl_ListObjAppendElement(xcinterp, tclnewcall,
+		Tcl_NewHandleObj(calls->callinst));
 
          /* Log any local parameter instances */
          if (calls->callinst->params != NULL) {

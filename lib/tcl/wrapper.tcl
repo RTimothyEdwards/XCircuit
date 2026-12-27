@@ -3186,6 +3186,12 @@ proc xcircuit::makemenus {window} {
 	-onvalue true -offvalue false -command {xcircuit::sim::showwindow}
    $m add command -label "Clear simulation values" -command {xcircuit::simclear}
 
+   $m add separator
+   $m add command -label "Load for chipmunk (.lgf)" -command \
+	{xcircuit::promptchipload}
+   $m add check -label "Simulate with chipmunk" -variable XCOps(chipmunk) \
+	-onvalue true -offvalue false -command {xcircuit::chiptoggle}
+
    set m2 [menu $m.pinmenu -tearoff 0]
    $m2 add command -label "Normal label" -command {xcircuit::label type normal}
    $m2 add command -label "Local Pin" -command {xcircuit::label type pin}

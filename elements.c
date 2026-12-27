@@ -2761,9 +2761,11 @@ void normal_mode_draw(xcDrawType type, void *unused)
 	 begin_event_mode_drawing();
 
          /* draw the highlighted netlist, if any */
-         if (checkvalid(topobject) != -1)
+         if (checkvalid(topobject) != -1) {
+            drawglow(topobject);
             if (topobject->highlight.netlist != NULL)
                highlightnetlist(topobject, areawin->topinstance, 1);
+         }
 
          if ((areawin->selects == 1) && SELECTTYPE(areawin->selectlist) == LABEL
                && areawin->textend > 0 && areawin->textpos > areawin->textend) {
