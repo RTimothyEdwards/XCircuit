@@ -48,6 +48,49 @@ extern Display *dpy;
 /*----------------------------------------------*/
 #ifdef LGF
 
+#define LGF_TECH "lgf"	/* technology name of the symbols in LGF_LIB */
+
+/*----------------------------------------------------------------------*/
+/* Find the library symbol for a gate in an LGF file.  Gate names do	*/
+/* not have a technology prefix, but library objects do.  Symbols from	*/
+/* the LGF library are preferred;  otherwise, use the first symbol of	*/
+/* the same name from any library.  Returns NULL if there is none.	*/
+/*----------------------------------------------------------------------*/
+
+static objectptr find_lgf_object(char *gatename)
+{
+    objectptr libobj, found = NULL;
+    char *cptr;
+    int i, j;
+
+    for (i = 0; i < xobjs.numlibs; i++) {
+	for (j = 0; j < xobjs.userlibs[i].number; j++) {
+	    libobj = *(xobjs.userlibs[i].library + j);
+	    cptr = strstr(libobj->name, "::");
+	    if (strcmp(gatename, (cptr == NULL) ? libobj->name : cptr + 2))
+		continue;
+	    if (CompareTechnology(libobj, LGF_TECH)) return libobj;
+	    if (found == NULL) found = libobj;
+	}
+    }
+    return found;
+}
+
+/*----------------------------------------------------------------------*/
+/* Check if the LGF library has been loaded.				*/
+/*----------------------------------------------------------------------*/
+
+static Boolean have_lgf_library(void)
+{
+    int i, j;
+
+    for (i = 0; i < xobjs.numlibs; i++)
+	for (j = 0; j < xobjs.userlibs[i].number; j++)
+	    if (CompareTechnology(*(xobjs.userlibs[i].library + j), LGF_TECH))
+		return TRUE;
+    return FALSE;
+}
+
 /*----------------------------------------------*/
 /* loadlgf: Load an analog LGF file 		*/
 /*	mode = 1: import into current page;	*/
@@ -58,11 +101,11 @@ void loadlgf(int mode)
 {
    FILE *ps;
    char inname[STRSIZE + 8], temp[500], *pdchar;
-   char **signals;
-   short *signets;
-   objectptr *libobj;
+   char **signals = NULL;
+   short *signets = NULL;
+   objectptr libobj;
    genericptr *iolabel;
-   int i, sigs;
+   int i, sigs = 0;
 
    sscanf(_STR, "%1023s", inname);
 
@@ -82,13 +125,14 @@ void loadlgf(int mode)
 
    /* for PostScript file, remove ".lgf" or ".lfo" (to be replaced with ".ps") */
 
-   if ((pdchar = strstr(inname, ".l")) != NULL) *pdchar = '\0';
+   if ((pdchar = strrchr(inname, '.')) != NULL)
+      if (!strcmp(pdchar, ".lgf") || !strcmp(pdchar, ".lfo")) *pdchar = '\0';
 
    Wprintf("Loaded file: %s", inname);
 
-   /* Make sure that LGF object library has been loaded by loading it now. */
+   /* Load the LGF object library now if it has not been loaded already. */
 
-   if (NameToLibrary(LGF_LIB) < 0) {
+   if (!have_lgf_library()) {
       int ilib;
       strcpy(_STR, LGF_LIB);
       ilib = createlibrary(FALSE);
@@ -171,6 +215,12 @@ void loadlgf(int mode)
 	          }
       	          for (lineptr = temp; isspace(*lineptr) && *lineptr != '\n'; lineptr++);
 	       } while (*lineptr == '\n');
+
+	       /* Each node may have several lines, and ends with a blank line */
+	       do {
+		  if (fgets(temp, 499, ps) == NULL) break;
+      	          for (lineptr = temp; isspace(*lineptr) && *lineptr != '\n'; lineptr++);
+	       } while (*lineptr != '\n');
 	    }
 	    break;
 
@@ -272,6 +322,7 @@ void loadlgf(int mode)
 	       (*newwire)->style = UNCLOSED;
 	       (*newwire)->color = DEFAULTCOLOR;
 	       (*newwire)->passed = NULL;
+	       (*newwire)->cycle = NULL;
 	       tmppnts = (*newwire)->points;
 	       tmppnts->x = xmat(pvalx);
 	       tmppnts->y = ymat(pvaly);
@@ -321,6 +372,7 @@ void loadlgf(int mode)
 	       (*newpoly)->number = 4;
                (*newpoly)->points = (pointlist) malloc(4 * sizeof(XPoint));
 	       (*newpoly)->passed = NULL;
+	       (*newpoly)->cycle = NULL;
 
                newpoints = (*newpoly)->points;
 	       sscanf(lineptr, "%hd %hd %hd %hd", &pvalx, &pvaly, &pvalx2, &pvaly2);
@@ -341,6 +393,7 @@ void loadlgf(int mode)
 	    objinstptr *newinst;
 	    labelptr *newlabel;
 	    int j, k, hval, flip;
+	    float rotation;
 
 	    sscanf(++lineptr, "%d", &dval);
 	    for (i = 0; i < dval; i++) {
@@ -353,15 +406,7 @@ void loadlgf(int mode)
       	          for (lineptr = temp; isspace(*lineptr) && *lineptr != '\0'; lineptr++);
 	       } while (*lineptr == '\0');
 
-	       /* double loop through user libraries */
-
-	       for (j = 0; j < xobjs.numlibs; j++) {
-		  for (k = 0; k < xobjs.userlibs[j].number; k++) {
-		     libobj = xobjs.userlibs[j].library + k;
-	             if (!strcmp(lineptr, (*libobj)->name)) break;
-		  }
-	          if (k < xobjs.userlibs[j].number) break;
-	       }
+	       libobj = find_lgf_object(lineptr);
 	       strcpy(tmpstring, lineptr);
 
 	       /* read gate definition */
@@ -372,7 +417,7 @@ void loadlgf(int mode)
 	       }
       	       for (lineptr = temp; isspace(*lineptr) && *lineptr != '\n'; lineptr++);
 
-	       if (j < xobjs.numlibs || k < xobjs.userlibs[xobjs.numlibs - 1].number) {
+	       if (libobj != NULL) {
 
 		  NEW_OBJINST(newinst, topobject);
 
@@ -382,23 +427,18 @@ void loadlgf(int mode)
 		  flip = (pvalx2 >= 4) ? 1 : 0;
 		  if (!strcmp(tmpstring, "FROM")) flip = 1 - flip;
 
-		  (*newinst)->position.x = xmat(pvalx);
-		  (*newinst)->position.y = ymat(pvaly);
-		  (*newinst)->scale = 1.0;
-		  (*newinst)->color = DEFAULTCOLOR;
-		  (*newinst)->params = NULL;
-	          (*newinst)->passed = NULL;
+		  /* Orientations 0 to 3 are counterclockwise rotations	*/
+		  /* by 90 degrees;  4 to 7 are the same, applied after	*/
+		  /* a flip in x, which is a negative scale.  Positive	*/
+		  /* rotation in xcircuit is clockwise.			*/
 
-		  if (pvalx2 & 0x01) pvalx2 ^= 0x02;
-                  if (pvalx2 >= 4)
-		     (*newinst)->rotation = (float)(-((pvalx2 - 4) * 90) + 1);
-                  else
-		     (*newinst)->rotation = (float)((pvalx2 * 90) + 1);
-		  (*newinst)->thisobject = *libobj;
-		  (*newinst)->bbox.lowerleft.x = (*libobj)->bbox.lowerleft.x;
-		  (*newinst)->bbox.lowerleft.y = (*libobj)->bbox.lowerleft.y;
-		  (*newinst)->bbox.width = (*libobj)->bbox.width;
-		  (*newinst)->bbox.height = (*libobj)->bbox.height;
+		  rotation = (float)(((4 - (pvalx2 & 0x03)) % 4) * 90);
+
+		  instancedefaults(*newinst, libobj, xmat(pvalx), ymat(pvaly));
+		  (*newinst)->color = DEFAULTCOLOR;
+		  (*newinst)->rotation = rotation;
+		  if (pvalx2 >= 4) (*newinst)->scale = -1.0;
+		  calcbboxinst(*newinst);
 
 	          /* Add label to "TO" and "FROM" */
 
@@ -510,6 +550,8 @@ void loadlgf(int mode)
 	    iolabel--;
 	 }
       }
+
+   fclose(ps);
 
    calcbbox(areawin->topinstance);
    centerview(areawin->topinstance);
