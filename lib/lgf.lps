@@ -37,6 +37,11 @@ begingate
 1.00 0 0 0 source
 (+) {/Symbol cf} 2 5 0 1.00 0 18 label
 (-) {/Symbol cf} 2 5 0 1.00 0 -18 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(2) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:VDIFF 1=%p1 2=%p2) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -55,6 +60,11 @@ begingate
 1 0.75 0 20 0 -8 2 polygon
 1.00 0 0 0 source
 0.80 180 0 -20 arrowhead
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(2) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:IDIFF 1=%p1 2=%p2) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -62,6 +72,11 @@ endgate
 begingate
 1.00 0 0 0 VDIFF
 (S) {/Helvetica-Bold cf} 2 21 0 0.50 0 0 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(2) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:STAIRS 1=%p1 2=%p2) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -78,6 +93,8 @@ begingate
 (spice:M%i %pD %pG %pS GND nmos) {/Times-Roman cf} 2 4 0 1.00 -244 -139 
 infolabel
 (sim:n %pG %pS %pD) {/Times-Roman cf} 2 4 0 1.00 -244 -187 infolabel
+0.180 0.545 0.341 scb
+(chipmunk:NFET7T 1=%pG 2=%pD 3=%pS) {/Times-Roman cf} 2 4 0 1.00 -244 -235 infolabel
 endgate
 } def
 
@@ -95,6 +112,8 @@ begingate
 (spice:M%i %pD %pG %pS Vdd pmos) {/Times-Roman cf} 2 4 0 1.00 -196 -139 
 infolabel
 (sim:p %pG %pS %pD) {/Times-Roman cf} 2 4 0 1.00 -196 -187 infolabel
+0.180 0.545 0.341 scb
+(chipmunk:PFET7T 1=%pG 2=%pS 3=%pD) {/Times-Roman cf} 2 4 0 1.00 -244 -235 infolabel
 endgate
 } def
 
@@ -111,6 +130,8 @@ begingate
 (spice:M%i %pD %pG %pS %pB nmos) {/Times-Roman cf} 2 4 0 1.00 -244 -139 
 infolabel
 (sim:n %pG %pS %pD) {/Times-Roman cf} 2 4 0 1.00 -244 -187 infolabel
+0.180 0.545 0.341 scb
+(chipmunk:NFET7F 1=%pG 2=%pD 3=%pS 4=%pB) {/Times-Roman cf} 2 4 0 1.00 -244 -235 infolabel
 endgate
 } def
 
@@ -127,6 +148,8 @@ begingate
 (spice:M%i %pD %pG %pS %pB pmos) {/Times-Roman cf} 2 4 0 1.00 -196 -139 
 infolabel
 (sim:p %pG %pS %pD) {/Times-Roman cf} 2 4 0 1.00 -196 -187 infolabel
+0.180 0.545 0.341 scb
+(chipmunk:PFET7F 1=%pG 2=%pS 3=%pD 4=%pB) {/Times-Roman cf} 2 4 0 1.00 -244 -235 infolabel
 endgate
 } def
 
@@ -161,12 +184,14 @@ begingate
 1 1.00 32 -48 32 -64 2 polygon
 1.00 120 32 -48 arrowhead
 1.000 0.000 0.000 scb
-(C) {/Times-Roman cf} 2 9 0 1.00 32 64 pinlabel
+(C) {/Times-Roman cf} 2 9 0 1.00 32 48 pinlabel
 (B) {/Times-Roman cf} 2 7 0 1.00 -32 0 pinlabel
-(E) {/Times-Roman cf} 2 13 0 1.00 32 -64 pinlabel
+(E) {/Times-Roman cf} 2 13 0 1.00 32 -48 pinlabel
 0.180 0.545 0.341 scb
 (spice:Q%i %pC %pB %pE npn) {/Times-Roman cf} 2 4 0 1.00 -244 -139 infolabel
 (sim:b %pB %pE %pC) {/Times-Roman cf} 2 4 0 1.00 -244 -187 infolabel
+0.180 0.545 0.341 scb
+(chipmunk:NPN1 1=%pB 2=%pC 3=%pE) {/Times-Roman cf} 2 4 0 1.00 -244 -235 infolabel
 endgate
 } def
 
@@ -180,11 +205,13 @@ begingate
 1 1.00 32 -48 32 -64 2 polygon
 1.00 240 -16 22 arrowhead
 1.000 0.000 0.000 scb
-(C) {/Times-Roman cf} 2 13 0 1.00 32 -64 pinlabel
+(C) {/Times-Roman cf} 2 13 0 1.00 32 -48 pinlabel
 (B) {/Times-Roman cf} 2 7 0 1.00 -32 0 pinlabel
-(E) {/Times-Roman cf} 2 9 0 1.00 32 64 pinlabel
+(E) {/Times-Roman cf} 2 9 0 1.00 32 48 pinlabel
 0.180 0.545 0.341 scb
 (spice:Q%i %pC %pB %pE pnp) {/Times-Roman cf} 2 4 0 1.00 -244 -139 infolabel
+0.180 0.545 0.341 scb
+(chipmunk:PNP1 1=%pB 2=%pC 3=%pE) {/Times-Roman cf} 2 4 0 1.00 -244 -187 infolabel
 endgate
 } def
 
@@ -194,11 +221,13 @@ begingate
 1 1.00 0 48 0 36 2 polygon
 1 1.00 0 -36 -12 -30 14 -18 -12 -6 14 6 -12 18 12 30 0 36 8 polygon
 1.000 0.000 0.000 scb
-(r.1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
-(r.2) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+(r.1) {/Times-Roman cf} 2 9 0 1.00 0 48 pinlabel
+(r.2) {/Times-Roman cf} 2 13 0 1.00 0 -48 pinlabel
 0.180 0.545 0.341 scb
 (spice:R%i %pr.1 %pr.2 1.0K) {/Times-Roman cf} 2 0 0 1.00 -208 -160 infolabel
 (sim:r %pr.1 %pr.2) {/Times-Roman cf} 2 0 0 1.00 -208 -208 infolabel
+0.180 0.545 0.341 scb
+(chipmunk:RESFLOAT 1=%pr.1 2=%pr.2) {/Times-Roman cf} 2 4 0 1.00 -244 -256 infolabel
 endgate
 } def
 
@@ -214,6 +243,8 @@ begingate
 0.180 0.545 0.341 scb
 (spice:C%i %pc.1 %pc.2 1.0P) {/Times-Roman cf} 2 0 0 1.00 -208 -160 infolabel
 (sim:c %pc.1 %pc.2) {/Times-Roman cf} 2 0 0 1.00 -208 -208 infolabel
+0.180 0.545 0.341 scb
+(chipmunk:CAPFLOAT 1=%pc.1 2=%pc.2) {/Times-Roman cf} 2 4 0 1.00 -244 -256 infolabel
 endgate
 } def
 
@@ -230,6 +261,10 @@ begingate
 1 1.00 -48 -44 -24 -44 2 polygon
 1 1.00 -40 -52 -32 -52 2 polygon
 (Vdd) {/Helvetica cf} 2 29 0 0.60 36 -40 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:MOSCAP 1=%p1) {/Times-Roman cf} 2 4 0 1.00 -244 -118 infolabel
 endgate
 } def
 
@@ -248,6 +283,13 @@ begingate
 0 1.00 -80 -80 -80 80 80 0 3 polygon
 (-) {/Symbol cf} 2 5 0 1.00 -64 46 label
 (+) {/Symbol cf} 2 5 0 1.00 -64 -46 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -80 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -80 -48 pinlabel
+(3) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:OPAMP 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -258,6 +300,13 @@ begingate
 0 1.00 -80 -80 -80 80 48 24 48 -24 4 polygon
 (-) {/Symbol cf} 2 5 0 1.00 -64 46 label
 (+) {/Symbol cf} 2 5 0 1.00 -64 -46 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -80 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -80 -48 pinlabel
+(3) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:WRAMP 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -276,10 +325,15 @@ endgate
 } def
 
 /MMETER {
-begingate
+<</value (-) (xcircuit::simnet {-32 -32}) pop >> begingate
 1 1.00 -24 -24 -8 -8 2 polygon
 0 1.00 -8 -8 -8 8 8 8 8 -8 4 polygon
 0.75 225 -32 -32 arrowhead
+mark value {/Helvetica cf} ctmk 16 0 0.75 16 0 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -32 -32 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:MMETER 1=%p1) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -287,6 +341,11 @@ endgate
 begingate
 1 1.00 8 8 32 32 48 32 3 polygon
 1.00 0 0 0 MMETER
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -32 -32 pinlabel
+(2) {/Times-Roman cf} 2 4 0 1.00 48 32 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:ISCOPE 1=%p1 2=%p2) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -297,6 +356,7 @@ begingate
 1.000 0.000 0.000 scb
 (out) {/Times-Roman cf} 2 4 0 1.00 -48 0 pinlabel
 (out) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(out) {/Times-Roman cf} 2 4 0 1.00 -80 0 pinlabel
 endgate
 } def
 
@@ -347,6 +407,12 @@ begingate
 257 1.00 -16 16 4 0.00 360.00 xcarc
 257 1.00 16 16 4 0.00 360.00 xcarc
 -0.60 340 -15 12 arrowhead
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 13 0 1.00 0 -32 pinlabel
+(1) {/Times-Roman cf} 2 7 0 1.00 -16 16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 16 16 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:SW2 1=%p1 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -364,24 +430,52 @@ begingate
 257 1.00 -48 -16 4 0.00 360.00 xcarc
 0.60 200 17 -12 arrowhead
 0.60 200 -47 -11 arrowhead
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -32 32 pinlabel
+(1) {/Times-Roman cf} 2 7 0 1.00 -48 -16 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -16 -16 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 32 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 16 -16 pinlabel
+(6) {/Times-Roman cf} 2 4 0 1.00 48 -16 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:SW4 1=%p1 3=%p3 4=%p4 6=%p6) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
 /NFET5 {
 begingate
 1.00 0 0 0 NFET7T
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(2) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(3) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NFET5 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
 /PFET5 {
 begingate
 1.00 0 0 0 PFET7T
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(2) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(3) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:PFET5 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
 /PFET6 {
 begingate
 1.00 0 0 0 PFET7F
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(2) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(3) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 16 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:PFET6 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -396,6 +490,12 @@ begingate
 1 1.00 8 -32 24 -16 32 0 -8 -32 spline
 1 1.00 -32 16 -64 16 2 polygon
 1 1.00 -32 -16 -64 -16 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NOR 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -409,6 +509,12 @@ begingate
 1 1.00 8 -32 24 -16 32 0 -8 -32 spline
 1 1.00 -32 16 -64 16 2 polygon
 1 1.00 -32 -16 -64 -16 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:OR 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -421,6 +527,12 @@ begingate
 1 1.00 24 32 32 16 32 0 8 32 spline
 1 1.00 8 32 -32 32 -32 -32 8 -32 4 polygon
 1 1.00 40 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NAND 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -432,6 +544,12 @@ begingate
 1 1.00 -32 -16 -64 -16 2 polygon
 1 1.00 24 32 32 16 32 0 8 32 spline
 1 1.00 8 32 -32 32 -32 -32 8 -32 4 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:AND 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -442,6 +560,11 @@ begingate
 1 1.00 -24 32 16 0 -24 -32 3 polygon
 1 1.00 24 0 8 0.00 360.00 xcarc
 1 1.00 32 0 48 0 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -48 0 pinlabel
+(2) {/Times-Roman cf} 2 4 0 1.00 48 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:INV 1=%p1 2=%p2) {/Times-Roman cf} 2 4 0 1.00 -244 -118 infolabel
 endgate
 } def
 
@@ -452,6 +575,17 @@ begingate
 241 1.00 0 0 12 0.00 360.00 xcarc
 sce
 1 1.00 0 0 12 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -16 0 pinlabel
+(1) {/Times-Roman cf} 2 7 0 1.00 -16 16 pinlabel
+(1) {/Times-Roman cf} 2 9 0 1.00 0 16 pinlabel
+(1) {/Times-Roman cf} 2 4 0 1.00 16 16 pinlabel
+(1) {/Times-Roman cf} 2 4 0 1.00 16 0 pinlabel
+(1) {/Times-Roman cf} 2 4 0 1.00 16 -16 pinlabel
+(1) {/Times-Roman cf} 2 13 0 1.00 0 -16 pinlabel
+(1) {/Times-Roman cf} 2 7 0 1.00 -16 -16 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:LED 1=%p1) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -465,6 +599,11 @@ begingate
 241 1.00 16 16 12 0.00 360.00 xcarc
 sce
 1 1.00 16 16 12 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 4 0 1.00 64 16 pinlabel
+(2) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:CLOCK 1=%p1 2=%p2) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -475,6 +614,10 @@ begingate
 241 1.00 0 0 12 0.00 360.00 xcarc
 sce
 1 1.00 0 0 12 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 4 0 1.00 32 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:SWITCH 1=%p1) {/Times-Roman cf} 2 4 0 1.00 -244 -118 infolabel
 endgate
 } def
 
@@ -482,6 +625,10 @@ endgate
 begingate
 1.00 0 8 0 SWITCH
 1 1.00 16 16 32 16 48 0 32 -16 16 -16 5 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 4 0 1.00 48 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:PULSE 1=%p1) {/Times-Roman cf} 2 4 0 1.00 -244 -118 infolabel
 endgate
 } def
 
@@ -497,6 +644,12 @@ begingate
 1 1.00 -40 16 -64 16 2 polygon
 1 1.00 -40 -16 -64 -16 2 polygon
 1 1.00 -24 -16 -24 16 -40 32 -40 -32 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:XNOR 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -511,6 +664,12 @@ begingate
 1 1.00 -40 16 -64 16 2 polygon
 1 1.00 -40 -16 -64 -16 2 polygon
 1 1.00 -24 -16 -24 16 -40 32 -40 -32 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:XOR 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -523,6 +682,13 @@ begingate
 1 1.00 8 48 -32 48 -32 -48 8 -48 4 polygon
 1 1.00 -32 0 -64 0 2 polygon
 1 1.00 32 0 64 0 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:AND3 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -536,6 +702,14 @@ begingate
 1 1.00 -32 16 -64 16 2 polygon
 1 1.00 48 0 80 0 2 polygon
 1 1.00 24 64 48 32 48 0 8 64 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:AND4 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5) {/Times-Roman cf} 2 4 0 1.00 -244 -166 infolabel
 endgate
 } def
 
@@ -553,6 +727,18 @@ begingate
 1 1.00 -64 16 -32 16 2 polygon
 1 1.00 -64 48 -32 48 2 polygon
 1 1.00 32 -80 48 -48 48 0 8 -80 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(5) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(6) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(8) {/Times-Roman cf} 2 7 0 1.00 -64 -64 pinlabel
+(9) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:AND8 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7 8=%p8 9=%p9) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -566,6 +752,13 @@ begingate
 1 1.00 -32 0 -64 0 2 polygon
 1 1.00 48 0 64 0 2 polygon
 1 1.00 40 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NAND3 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -580,6 +773,14 @@ begingate
 1 1.00 56 0 8 0.00 360.00 xcarc
 1 1.00 24 -64 48 -32 48 0 8 -64 spline
 1 1.00 24 64 48 32 48 0 8 64 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NAND4 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5) {/Times-Roman cf} 2 4 0 1.00 -244 -166 infolabel
 endgate
 } def
 
@@ -598,6 +799,18 @@ begingate
 1 1.00 -64 16 -32 16 2 polygon
 1 1.00 -64 48 -32 48 2 polygon
 1 1.00 56 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(5) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(6) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(8) {/Times-Roman cf} 2 7 0 1.00 -64 -64 pinlabel
+(9) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NAND8 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7 8=%p8 9=%p9) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -612,6 +825,13 @@ begingate
 1 1.00 -28 0 -64 0 2 polygon
 1 1.00 -64 -32 -32 -32 2 polygon
 1 1.00 8 48 24 32 32 0 -8 48 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:OR3 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -627,6 +847,14 @@ begingate
 1 1.00 -64 -48 -34 -48 2 polygon
 1 1.00 8 -64 40 -40 48 0 -8 -64 spline
 1 1.00 8 64 40 40 48 0 -8 64 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:OR4 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5) {/Times-Roman cf} 2 4 0 1.00 -244 -166 infolabel
 endgate
 } def
 
@@ -646,6 +874,18 @@ begingate
 1 1.00 -64 -32 -30 -32 2 polygon
 1 1.00 -64 -64 -36 -64 2 polygon
 1 1.00 8 64 32 48 48 0 -8 64 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(5) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(6) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(8) {/Times-Roman cf} 2 7 0 1.00 -64 -64 pinlabel
+(9) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:OR8 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7 8=%p8 9=%p9) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -661,6 +901,13 @@ begingate
 1 1.00 -64 -32 -32 -32 2 polygon
 1 1.00 8 48 24 32 32 0 -8 48 spline
 1 1.00 40 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NOR3 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -677,6 +924,14 @@ begingate
 1 1.00 56 0 8 0.00 360.00 xcarc
 1 1.00 8 -64 40 -40 48 0 -8 -64 spline
 1 1.00 8 64 40 40 48 0 -8 64 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NOR4 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5) {/Times-Roman cf} 2 4 0 1.00 -244 -166 infolabel
 endgate
 } def
 
@@ -697,6 +952,18 @@ begingate
 1 1.00 -64 -32 -30 -32 2 polygon
 1 1.00 -64 -64 -36 -64 2 polygon
 1 1.00 56 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(5) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(6) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(8) {/Times-Roman cf} 2 7 0 1.00 -64 -64 pinlabel
+(9) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NOR8 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7 8=%p8 9=%p9) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -715,6 +982,15 @@ begingate
 (Q) {ol} {/Times-Roman cf} 3 7 0 0.65 24 -16 label
 (T) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (Q) {/Times-Roman cf} 2 7 0 0.65 24 32 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:TPOS 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -734,6 +1010,15 @@ begingate
 (T) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (Q) {/Times-Roman cf} 2 7 0 0.65 24 32 label
 1 1.00 -40 -16 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:TNEG 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -752,6 +1037,15 @@ begingate
 (Q) {ol} {/Times-Roman cf} 3 7 0 0.65 24 -16 label
 (D) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (Q) {/Times-Roman cf} 2 7 0 0.65 24 32 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:DPOS 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -771,6 +1065,15 @@ begingate
 (D) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (Q) {/Times-Roman cf} 2 7 0 0.65 24 32 label
 1 1.00 -40 -16 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:DNEG 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -792,6 +1095,16 @@ begingate
 1 1.00 -40 0 8 0.00 360.00 xcarc
 1 1.00 -64 -32 -32 -32 2 polygon
 (D) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:GDNEG 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -812,6 +1125,16 @@ begingate
 1 1.00 -64 -32 -32 -32 2 polygon
 (D) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 1 1.00 -64 32 -32 32 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:GDPOS 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -833,6 +1156,16 @@ begingate
 1 1.00 -64 -32 -32 -32 2 polygon
 (J) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (K) {/Times-Roman cf} 2 4 0 0.65 -24 -32 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 64 -32 pinlabel
+(6) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(7) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:JKNEG 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -853,6 +1186,16 @@ begingate
 (J) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (K) {/Times-Roman cf} 2 4 0 0.65 -24 -32 label
 1 1.00 -32 0 -64 0 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 64 -32 pinlabel
+(6) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(7) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:JKPOS 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -867,6 +1210,13 @@ begingate
 1 1.00 -64 -32 -32 -32 2 polygon
 (D) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (L) {/Times-Roman cf} 2 4 0 0.65 -24 -32 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -32 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:LATCH 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
