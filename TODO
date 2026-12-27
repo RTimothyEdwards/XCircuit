@@ -20,6 +20,10 @@ Bugs to fix:
 5) Color and Page menus run off the top and bottom of the screen
   if the lists get to be too long.
 
+6) The pages showing libraries and all schematic pages have text
+   underneath that overlaps the drawn page area and is not properly
+   squeezed into the area between pages.
+
 ----------------------------------------------------------------------
 Features to add or change:
 
@@ -29,21 +33,26 @@ Features to add or change:
        PPM data, and handling it like a PPM file, but treating it
        in file input/output as an encapsulated PostScript block.
        This should replace the current background rendering code.
+       (This is also pretty low priority)
 
     B) Rewrite the image processing routines to clip the size of
        the target image when outside screen bounds.  Cropped
        images must be declared invalid on pan operations.
+       (Higher priority;  when zoomed in on a large graphic the
+       program can get bogged down.)
 
     C) Page saves for backup should not write the graphic image,
        or at least should not write it more than once (write it
-       to a separate file?)
+       to a separate file?) (also low priority)
 
 2) Create a Tcl command to return the value of countchanges(), and make
    "quitcheck" a Tcl script, avoiding all the Tcl_Eval() calls there.
 
 3) Allow page label to be changed from the label on the bottom message bar.
 
-4) Vectored font output in PostScript.
+4) Vectored font output in PostScript (that is, take the vectored fonts
+   and allow them to be saved and used as fonts directly in the PostScript
+   output).
 
 5) Proper cornering on dot/dashed boxes (maybe easier to
    do in xcircuit and enforce WYSIWYG in PostScript?)

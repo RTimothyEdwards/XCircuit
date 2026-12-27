@@ -8173,6 +8173,7 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 	    return XcTagCallback(interp, objc, objv);
          }
 
+	 astr = NULL;
 	 newstr = Tcl_GetString(objv[2 + nidx]);
 	 if (strlen(newstr) > 0) {
 	    froot = strrchr(newstr, '/');
@@ -8211,7 +8212,7 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 	       if ((lpage->pageinst != NULL) && (cpage != pageno)) {
 	          if (lpage->filename && (!filecmp(lpage->filename, oldstr))) {
 	             free(lpage->filename);
-	             lpage->filename = strdup(newstr);
+	             lpage->filename = strdup(curpage->filename);
 	          }
 	       }
 	    }

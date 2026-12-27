@@ -159,9 +159,9 @@ void addtocolorlist(xcWidget button, int cvalue)
    /* Get and store the RGB values of the new color */
    
    if (areawin && (areawin->area == NULL)) {
-      colorlist[number_colors - 1].color.red = 256 * (cvalue & 0xff);
-      colorlist[number_colors - 1].color.green = 256 * ((cvalue >> 8) & 0xff);
-      colorlist[number_colors - 1].color.blue = 256 * ((cvalue >> 16) & 0xff);
+      colorlist[number_colors - 1].color.red = 257 * (cvalue & 0xff);
+      colorlist[number_colors - 1].color.green = 257 * ((cvalue >> 8) & 0xff);
+      colorlist[number_colors - 1].color.blue = 257 * ((cvalue >> 16) & 0xff);
    }
    else
       XQueryColors(dpy, cmap, &(colorlist[number_colors - 1].color), 1);
@@ -1018,6 +1018,14 @@ int rgb_alloccolor(int red, int green, int blue)
 {
    XColor newcolor;
    int pixval, tableidx; /* i, (jdk) */
+
+   /* Colors have 8 bits.  Round off the values, which may come from a	*/
+   /* file with three decimal places, or else the color would be a little */
+   /* darker each time that a file is read and written.			*/
+
+   red = 257 * ((red * 255 + 32767) / 65535);
+   green = 257 * ((green * 255 + 32767) / 65535);
+   blue = 257 * ((blue * 255 + 32767) / 65535);
 
    /* if color is not already in list, try to allocate it; if allocation */
    /* fails, grab the closest match in the colormap.			 */
