@@ -2310,7 +2310,7 @@ proc xcircuit::promptmargin {} {
 
 proc xcircuit::maketoolimages {} {
     global XCOps XCIRCUIT_LIB_DIR
-    set XCOps(tools) [list pn w b a s t mv cp e d2 cw ccw fx fy r pu2 po2 mk pz \
+    set XCOps(tools) [list pn ac w b a s t mv cp e d2 cw ccw fx fy r pu2 po2 mk pz \
 		uj co bd fi pm pa li yp pl z4 z5 i]
 
     puts stdout "XCOps(scale) set to $XCOps(scale)"
@@ -2366,11 +2366,71 @@ proc xcircuit::button1action {button cursor action {value {}}} {
 }
 
 #----------------------------------------------------------------------
+# Do the action of an instance.  This is called when an instance is
+# clicked on in "Action" mode.  The action is a Tcl command in the
+# parameter "action", in which "%h" is the handle of the instance.  An
+# instance without this parameter shows the window with its parameters.
+#----------------------------------------------------------------------
+
+proc xcircuit::action {inst} {
+   set selected [xcircuit::select get]
+   if {$selected != {}} {xcircuit::deselect}
+   if {[catch {xcircuit::getparam $inst action} command]} {
+      xcircuit::element $inst select
+      xcircuit::prompteditparams
+      return
+   }
+   uplevel #0 [string map [list %h $inst] $command]
+}
+
+#----------------------------------------------------------------------
+# Get and set the value of a parameter of an instance, as plain text.
+# Nothing is selected afterwards.
+#----------------------------------------------------------------------
+
+proc xcircuit::getparam {inst key} {
+   set code [catch {xcircuit::parameter $inst get $key -forward} value]
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   if {$code} {error $value}
+   if {[xcircuit::parameter $inst type $key -forward] == "substring"} {
+      set text {}
+      foreach part [lindex $value 0] {
+	 if {[lindex $part 0] == "Text"} {append text [lindex $part 1]}
+      }
+      set value $text
+   }
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   return $value
+}
+
+proc xcircuit::setparam {inst key value} {
+   set code [catch {xcircuit::parameter $inst set $key $value -forward} result]
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   if {$code} {error $result}
+}
+
+#----------------------------------------------------------------------
+# Actions:  Change a parameter from 0 to 1, or from 1 to 0
+#----------------------------------------------------------------------
+
+proc xcircuit::toggle {inst {key state}} {
+   xcircuit::setparam $inst $key [expr {[xcircuit::getparam $inst $key] != 1}]
+}
+
+#----------------------------------------------------------------------
+# Color of a light, for expression parameters:  red if it is on
+#----------------------------------------------------------------------
+
+proc xcircuit::light {value} {
+   return [xcircuit::color index [expr {$value == 1 ? "red" : "black"}]]
+}
+
+#----------------------------------------------------------------------
 
 proc xcircuit::createtoolbar {window} {
    global XCOps XCWinOps XCIRCUIT_LIB_DIR
 
-   set tooltips [list "pan window" "draw wire" "draw box" \
+   set tooltips [list "pan window" "do the action of a component" "draw wire" "draw box" \
 	"draw arc" "draw spline" "enter text" \
 	"move element" "copy element" "edit element" "delete element" \
 	"rotate 15 degrees clockwise" "rotate 15 degrees counterclockwise" \
@@ -2383,6 +2443,7 @@ proc xcircuit::createtoolbar {window} {
 	"go to page directory" "zoom in" "zoom out" "pop up help window"]	
    set toolactions [list \
 	{xcircuit::button1action %W hand Pan 6} \
+	{xcircuit::button1action %W arrow Action} \
 	{xcircuit::button1action %W cross Wire} \
 	{xcircuit::button1action %W cross Box} \
 	{xcircuit::button1action %W circle Arc} \

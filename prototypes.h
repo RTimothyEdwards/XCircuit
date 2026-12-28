@@ -242,6 +242,7 @@ void draw_grids(void);
 void draw_fixed(void);
 extern void drawarea(xcWidget, caddr_t, caddr_t);
 extern void redraw_other_windows(objectptr);
+extern void instance_action();
 extern void standard_element_delete(short);
 extern void delete_for_xfer(short, short *, int);
 extern void delete_noundo(short);

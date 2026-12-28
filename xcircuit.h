@@ -1389,6 +1389,7 @@ enum {
    XCF_SPICEflat /* 106 */,	XCF_Rescale /* 107 */,		
    XCF_Reorder /* 108 */,	XCF_Color /* 109 */,
    XCF_Margin_Stop /* 110 */,	XCF_Text_Delete_Param /* 111 */,
+   XCF_Action /* 112 */,
    NUM_FUNCTIONS
 };
 

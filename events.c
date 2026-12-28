@@ -1798,7 +1798,7 @@ Boolean compatible_function(int function)
 		TRUE : FALSE;
 	 break;
 
-      case XCF_SelectBox: case XCF_Wire:
+      case XCF_SelectBox: case XCF_Wire: case XCF_Action:
       case XCF_Delete: case XCF_Rescale:
       case XCF_Pin_Label: case XCF_Pin_Global:
       case XCF_Info_Label: case XCF_Connectivity:
@@ -1932,6 +1932,49 @@ int eventdispatch(int keywstate, int x, int y)
       drawarea(NULL, NULL, NULL);
 
    return handled;
+}
+
+/*----------------------------------------------------------------------*/
+/* Do the action of the instance at the cursor (areawin->save).  If	*/
+/* instances overlap, it is the smallest one.  What the action is, is	*/
+/* determined by the Tcl procedure "xcircuit::action".  This does not	*/
+/* depend on what is selected.						*/
+/*----------------------------------------------------------------------*/
+
+void instance_action()
+{
+#ifdef TCL_WRAPPER
+   genericptr *pgen, found = NULL;
+   short llx, lly, urx, ury;
+   int area, smallest = 0;
+   Tcl_Obj *cmd[2];
+
+   for (pgen = topobject->plist; pgen < topobject->plist + topobject->parts;
+		pgen++) {
+      if (!IS_OBJINST(*pgen)) continue;
+      calcinstbbox(pgen, &llx, &lly, &urx, &ury);
+      if (areawin->save.x < llx || areawin->save.x > urx ||
+		areawin->save.y < lly || areawin->save.y > ury) continue;
+      area = (int)(urx - llx) * (int)(ury - lly);
+      if (found == NULL || area <= smallest) {
+	 found = *pgen;
+	 smallest = area;
+      }
+   }
+   if (found == NULL) return;
+
+   cmd[0] = Tcl_NewStringObj("xcircuit::action", -1);
+   cmd[1] = Tcl_NewHandleObj(found);
+   Tcl_IncrRefCount(cmd[0]);
+   Tcl_IncrRefCount(cmd[1]);
+   if (Tcl_EvalObjv(xcinterp, 2, cmd, TCL_EVAL_GLOBAL) != TCL_OK) {
+      snprintf(_STR2, 250, "%s", Tcl_GetStringResult(xcinterp));
+      Wprintf("%s", _STR2);
+   }
+   Tcl_ResetResult(xcinterp);
+   Tcl_DecrRefCount(cmd[0]);
+   Tcl_DecrRefCount(cmd[1]);
+#endif
 }
 
 /*----------------------------------------------------------------------*/
@@ -2119,6 +2162,9 @@ int functiondispatch(int function, short value, int x, int y)
 	 break;
       case XCF_Pan:
 	 panrefresh(value, x, y, 0.3);
+	 break;
+      case XCF_Action:
+	 instance_action();
 	 break;
       case XCF_Double_Snap:
 	 setsnap(1);
