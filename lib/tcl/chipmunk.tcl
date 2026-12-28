@@ -61,6 +61,8 @@ namespace eval xcircuit::chip {
    variable lastnames 0		;# When text was drawn, in ms
    variable colors {}
    variable problems {}		;# Pins that can not be connected
+   variable notice {}
+   variable noticeend 0
    array set gates {}
    array set pins {}
    array set nets {}
@@ -75,6 +77,17 @@ namespace eval xcircuit::chip {
 }
 
 proc xcircuit::chip::message {text} {xcircuit::sim::message $text}
+
+# A message that is shown for some seconds, also while the simulation is running
+
+proc xcircuit::chip::notice {text} {
+   variable notice
+   variable noticeend
+
+   set notice "$text  "
+   set noticeend [expr {[clock milliseconds] + 5000}]
+   message $text
+}
 
 #----------------------------------------------------------------------
 # Colors of the wires, from 0V (blue) to Vdd (red)
@@ -622,6 +635,8 @@ proc xcircuit::chip::show {} {
    variable nets
    variable lastnames
    variable problems
+   variable notice
+   variable noticeend
 
    set glow {}
    foreach {net name} [array get nets] {
@@ -640,8 +655,9 @@ proc xcircuit::chip::show {} {
    set now [clock milliseconds]
    if {$now - $lastnames > 250} {
       set lastnames $now
+      if {$now > $noticeend} {set notice {}}
       message "Simulating:  [xcircuit::sim::engineering [chipmunk::time]]s\
-		$problems$::xcircuit::scopes::problems"
+		$notice$problems$::xcircuit::scopes::problems"
       xcircuit::refresh all
    }
 }
@@ -727,6 +743,7 @@ proc xcircuit::chipstart {} {
    chipstop
    chipmunk::clear
    array unset gates
+   array unset scopes::stopped
    array unset pins
    array unset set
    array unset points

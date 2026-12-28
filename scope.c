@@ -847,27 +847,206 @@ static int place_scope(Tcl_Interp *interp, objectptr scope)
 }
 
 /*----------------------------------------------------------------------*/
-/* Set a parameter of a part of a scope					*/
+/* Find a part of a scope by its handle					*/
 /*----------------------------------------------------------------------*/
 
-static int set_part(Tcl_Interp *interp, objectptr scope, Tcl_Obj *handle,
-	char *key, Tcl_Obj *value)
+static int get_part(Tcl_Interp *interp, objectptr scope, Tcl_Obj *handle,
+	objinstptr *inst)
 {
    unsigned long address;
-   genericptr *pgen = NULL;
-   objinstptr inst;
-   oparamptr ops;
-   int result;
+   genericptr *pgen;
 
    if (sscanf(Tcl_GetString(handle), "H%lx", &address) == 1)
       for (pgen = scope->plist; pgen < scope->plist + scope->parts; pgen++)
-	 if ((unsigned long)(*pgen) == address) break;
-   if (pgen == NULL || pgen == scope->plist + scope->parts ||
-		!IS_OBJINST(*pgen)) {
-      Tcl_SetResult(interp, "No such part", NULL);
+	 if ((unsigned long)(*pgen) == address && IS_OBJINST(*pgen)) {
+	    *inst = TOOBJINST(pgen);
+	    return TCL_OK;
+	 }
+   Tcl_SetResult(interp, "No such part", NULL);
+   return TCL_ERROR;
+}
+
+/*----------------------------------------------------------------------*/
+/* Something has changed in a scope.  Values that are only shown, such	*/
+/* as measurements, do not count as changes that must be saved.		*/
+/*----------------------------------------------------------------------*/
+
+static void scope_changed(objectptr scope, Boolean save)
+{
+   XCWindowData *win;
+
+   if (save) incr_changes(scope);
+   for (win = xobjs.windowlist; win != NULL; win = win->next)
+      win->redraw_needed = True;
+}
+
+/*----------------------------------------------------------------------*/
+/* Remove a part from a scope						*/
+/*----------------------------------------------------------------------*/
+
+static int remove_part(Tcl_Interp *interp, objectptr scope, objinstptr inst)
+{
+   genericptr **saved;
+   int i, j;
+
+   if ((saved = begin_change(scope)) == NULL) {
+      Tcl_SetResult(interp, "The scope is being edited", NULL);
       return TCL_ERROR;
    }
-   inst = TOOBJINST(pgen);
+   for (i = j = 0; i < scope->parts; i++)
+      if (scope->plist[i] != (genericptr)inst)
+	 scope->plist[j++] = scope->plist[i];
+   scope->parts = j;
+   end_change(scope, saved);
+   free_single((genericptr)inst);
+   free(inst);
+   return TCL_OK;
+}
+
+/*----------------------------------------------------------------------*/
+/* Drag a part of a scope with the pointer, in one direction and inside	*/
+/* of the frame, until the button is released.  Both can disappear	*/
+/* meanwhile.  The Tcl procedure "xcircuit::scopes::dragged" is called	*/
+/* after each move, with 1 at the end.					*/
+/*----------------------------------------------------------------------*/
+
+static struct {
+   XCWindowData *window;	/* NULL if nothing is dragged */
+   objectptr scope;
+   objinstptr part;
+   Boolean vertical;
+   int x, y;			/* position in the window */
+   Boolean pending;
+} dragged;
+
+static void drag_event(ClientData, XEvent *);
+
+static void drag_part(ClientData clientData)
+{
+   Boolean end = (clientData != NULL) ? TRUE : FALSE;
+   BBox frame;
+   XPoint point;
+   int i;
+
+   dragged.pending = FALSE;
+   if (dragged.window == NULL) return;
+
+   if (dragged.window == areawin && get_frame(dragged.scope, &frame)) {
+      point = action_position(dragged.x, dragged.y);
+      for (i = 0; i < dragged.scope->parts; i++)
+	 if (dragged.scope->plist[i] == (genericptr)dragged.part) {
+	    if (dragged.vertical)
+	       dragged.part->position.y = min(max(point.y, frame.lowerleft.y),
+			frame.lowerleft.y + (int)frame.height);
+	    else
+	       dragged.part->position.x = min(max(point.x, frame.lowerleft.x),
+			frame.lowerleft.x + (int)frame.width);
+	 }
+   }
+   scope_changed(dragged.scope, end);
+   if (Tcl_Eval(xcinterp, (end) ? "xcircuit::scopes::dragged 1" :
+		"xcircuit::scopes::dragged 0") != TCL_OK)
+      Wprintf("%s", Tcl_GetStringResult(xcinterp));
+   Tcl_ResetResult(xcinterp);
+}
+
+static void end_drag(void)
+{
+   if (dragged.window == NULL) return;
+   Tk_DeleteEventHandler(dragged.window->area, Button1MotionMask |
+		ButtonReleaseMask, (Tk_EventProc *)drag_event, NULL);
+   Tcl_CancelIdleCall(drag_part, NULL);
+   dragged.pending = FALSE;
+   dragged.window = NULL;
+}
+
+static void drag_event(ClientData clientData, XEvent *event)
+{
+   XCWindowData *win;
+   UNUSED(clientData);
+
+   for (win = xobjs.windowlist; win != NULL; win = win->next)
+      if (win == dragged.window) break;
+   if (win == NULL || for_each_scope(is_scope, dragged.scope) == NULL) {
+      if (win == NULL) dragged.window = NULL; else end_drag();
+      return;
+   }
+
+   /* Do not check for ButtonRelease, because buttonhandler() makes that	*/
+   /* event a KeyRelease.						*/
+
+   if (event->type != MotionNotify) {
+      if (dragged.pending) drag_part((ClientData)1);
+      else {
+	 dragged.x = event->xbutton.x;
+	 dragged.y = event->xbutton.y;
+	 drag_part((ClientData)1);
+      }
+      end_drag();
+   }
+   else {
+      dragged.x = event->xmotion.x;
+      dragged.y = event->xmotion.y;
+
+      /* There can be many events, but only the last position is needed */
+      if (!dragged.pending) {
+	 dragged.pending = TRUE;
+	 Tcl_DoWhenIdle(drag_part, NULL);
+      }
+   }
+}
+
+static void start_drag(objectptr scope, objinstptr part, Boolean vertical)
+{
+   end_drag();
+   if (areawin->area == NULL) return;
+   dragged.window = areawin;
+   dragged.scope = scope;
+   dragged.part = part;
+   dragged.vertical = vertical;
+   dragged.pending = FALSE;
+   Tk_CreateEventHandler(areawin->area, Button1MotionMask | ButtonReleaseMask,
+		(Tk_EventProc *)drag_event, NULL);
+}
+
+/*----------------------------------------------------------------------*/
+/* The height of a trace that was made when the scope stopped, at some	*/
+/* position.  Traces are found by their color.  FALSE if there is none.	*/
+/*----------------------------------------------------------------------*/
+
+static Boolean trace_height(objectptr scope, int color, int x, double *height)
+{
+   polyptr poly;
+   XPoint *p;
+   int i, j;
+
+   for (i = 0; i < scope->parts; i++) {
+      if (!is_trace(scope->plist[i])) continue;
+      poly = TOPOLY(scope->plist + i);
+      if (poly->color != color) continue;
+      for (j = poly->number - 1; j > 0; j--) {
+	 p = poly->points + j;
+	 if ((p - 1)->x > x || p->x < x) continue;
+	 *height = p->y;
+	 if (p->x > (p - 1)->x)
+	    *height = (p - 1)->y + (double)(p->y - (p - 1)->y) *
+			(x - (p - 1)->x) / (p->x - (p - 1)->x);
+	 return TRUE;
+      }
+   }
+   return FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Set a parameter of a part of a scope					*/
+/*----------------------------------------------------------------------*/
+
+static int set_part(Tcl_Interp *interp, objectptr scope, objinstptr inst,
+	char *key, Tcl_Obj *value, Boolean save)
+{
+   oparamptr ops;
+   int result;
+
    ops = match_param(inst->thisobject, key);
    if (ops == NULL || ops->type == XC_EXPR) {
       Tcl_SetResult(interp, (ops == NULL) ? "No such parameter" :
@@ -880,8 +1059,7 @@ static int set_part(Tcl_Interp *interp, objectptr scope, Tcl_Obj *handle,
    result = SetParameterValue(interp, ops, value);
    resolveparams(inst);
    calcbboxinst(inst);
-   incr_changes(scope);
-   areawin->redraw_needed = True;
+   scope_changed(scope, save);
    return result;
 }
 
@@ -892,17 +1070,24 @@ static int set_part(Tcl_Interp *interp, objectptr scope, Tcl_Obj *handle,
 int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
 	int objc, Tcl_Obj *const objv[])
 {
-   static char *subCmds[] = {"add", "circuit", "draw", "freeze", "list",
-	"new", "place", "set", "thaw", "update", NULL};
-   enum SubIdx {AddIdx, CircuitIdx, DrawIdx, FreezeIdx, ListIdx, NewIdx,
-	PlaceIdx, SetIdx, ThawIdx, UpdateIdx};
-   static int least[] = {5, 2, 4, 3, 2, 5, 3, 6, 3, 2};
+   static char *subCmds[] = {"add", "circuit", "drag", "draw", "freeze",
+	"height", "list", "move", "new", "place", "remove", "set", "show",
+	"thaw", "update", NULL};
+   enum SubIdx {AddIdx, CircuitIdx, DragIdx, DrawIdx, FreezeIdx, HeightIdx,
+	ListIdx, MoveIdx, NewIdx, PlaceIdx, RemoveIdx, SetIdx, ShowIdx, ThawIdx,
+	UpdateIdx};
+   static int least[] = {5, 2, 5, 4, 3, 5, 2, 5, 5, 3, 4, 6, 6, 3, 2};
    static char *usage[] = {"scope symbol position ?color?", "",
-	"scope {{color zero unit {{time value ...} ...}} ...}", "scope", "",
-	"name width height", "scope", "scope part key value", "scope", ""};
+	"scope part x|y",
+	"scope {{color zero unit {{time value ...} ...}} ...}", "scope",
+	"scope color x", "", "scope part position ?color?", "name width height",
+	"scope", "scope part", "scope part key value", "scope part key value",
+	"scope", ""};
    int idx, width, height, color = DEFAULTCOLOR;
    objectptr scope;
+   objinstptr part;
    livescope *live, *next;
+   double level;
    XPoint position;
    Boolean done;
    Tcl_Obj *list;
@@ -915,7 +1100,8 @@ int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
    if (Tcl_GetIndexFromObj(interp, objv[1], (const char **)subCmds, "option",
 		0, &idx) != TCL_OK)
       return TCL_ERROR;
-   if (objc != least[idx] && !(idx == AddIdx && objc == 6)) {
+   if (objc != least[idx] &&
+		!((idx == AddIdx || idx == MoveIdx) && objc == 6)) {
       Tcl_WrongNumArgs(interp, 2, objv, usage[idx]);
       return TCL_ERROR;
    }
@@ -973,14 +1159,45 @@ int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
       case PlaceIdx:
 	 return place_scope(interp, scope);
 
-      case SetIdx:
-	 return set_part(interp, scope, objv[3], Tcl_GetString(objv[4]),
-		objv[5]);
+      case HeightIdx:
+	 if (Tcl_GetIntFromObj(interp, objv[3], &color) != TCL_OK ||
+		Tcl_GetIntFromObj(interp, objv[4], &width) != TCL_OK)
+	    return TCL_ERROR;
+	 if (trace_height(scope, color, width, &level))
+	    Tcl_SetObjResult(interp, Tcl_NewDoubleObj(level));
+	 return TCL_OK;
+
+      case DragIdx: case MoveIdx: case RemoveIdx: case SetIdx: case ShowIdx:
+	 if (get_part(interp, scope, objv[3], &part) != TCL_OK)
+	    return TCL_ERROR;
+	 break;
 
       case FreezeIdx:
       case ThawIdx:
 	 done = (idx == FreezeIdx) ? freeze_scope(scope) : thaw_scope(scope);
 	 Tcl_SetObjResult(interp, Tcl_NewBooleanObj(done));
+	 break;
+   }
+   switch (idx) {
+      case SetIdx: case ShowIdx:
+	 return set_part(interp, scope, part, Tcl_GetString(objv[4]), objv[5],
+		(idx == SetIdx) ? TRUE : FALSE);
+
+      case RemoveIdx:
+	 return remove_part(interp, scope, part);
+
+      case DragIdx:
+	 start_drag(scope, part, (*Tcl_GetString(objv[4]) == 'y') ? TRUE : FALSE);
+	 break;
+
+      case MoveIdx:
+	 if (GetPositionFromList(interp, objv[4], &position) != TCL_OK ||
+		(objc == 6 &&
+		Tcl_GetIntFromObj(interp, objv[5], &color) != TCL_OK))
+	    return TCL_ERROR;
+	 part->position = position;
+	 if (objc == 6) part->color = color;
+	 scope_changed(scope, TRUE);
 	 break;
    }
    return TCL_OK;

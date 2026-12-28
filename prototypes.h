@@ -708,6 +708,7 @@ extern void drawglow(objectptr);
 
 #ifdef TCL_WRAPPER
 extern void drawscopes(void);
+extern XPoint action_position(int, int);	/* in events.c */
 #endif
 extern int pushnetwork(pushlistptr, objectptr);
 extern Boolean match_buses(Genericlist *, Genericlist *, int);

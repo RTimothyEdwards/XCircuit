@@ -1935,6 +1935,47 @@ int eventdispatch(int keywstate, int x, int y)
 }
 
 /*----------------------------------------------------------------------*/
+/* The instances from the page down to the object in which the last	*/
+/* action was, if some of them pass actions through (see below).	*/
+/* These are copies, because an instance may be deleted.		*/
+/*----------------------------------------------------------------------*/
+
+#ifdef TCL_WRAPPER
+
+#define MAXACTIONLEVELS 20
+
+static struct {
+   XPoint position;
+   float scale;
+   float rotation;
+} actionpath[MAXACTIONLEVELS];
+
+static int actionlevels = 0;
+
+/*----------------------------------------------------------------------*/
+/* The position in this object of a point in the window			*/
+/*----------------------------------------------------------------------*/
+
+XPoint action_position(int x, int y)
+{
+   XPoint point;
+   Matrix inverse;
+   int i;
+
+   window_to_user(x, y, &point);
+   for (i = 0; i < actionlevels; i++) {
+      UResetCTM(&inverse);
+      UPreMultCTM(&inverse, actionpath[i].position, actionpath[i].scale,
+		actionpath[i].rotation);
+      InvertCTM(&inverse);
+      UTransformbyCTM(&inverse, &point, &point, 1);
+   }
+   return point;
+}
+
+#endif
+
+/*----------------------------------------------------------------------*/
 /* Do the action of the instance at the cursor (areawin->save).  If	*/
 /* instances overlap, it is the smallest one.  What the action is, is	*/
 /* determined by the Tcl procedure "xcircuit::action".  This does not	*/
@@ -1961,6 +2002,7 @@ void instance_action()
 
    cmd[1] = Tcl_NewObj();
    Tcl_IncrRefCount(cmd[1]);
+   actionlevels = 0;
 
    while (1) {
       found = NULL;
@@ -2008,7 +2050,10 @@ void instance_action()
 	    other = !strncmp(text, "passthru ", 9) ? TRUE : FALSE;
 	 }
       }
-      if (!passthru && !other) break;
+      if ((!passthru && !other) || actionlevels == MAXACTIONLEVELS) break;
+      actionpath[actionlevels].position = outer->position;
+      actionpath[actionlevels].scale = outer->scale;
+      actionpath[actionlevels++].rotation = outer->rotation;
    }
 
    cmd[0] = Tcl_NewStringObj("xcircuit::action", -1);
@@ -2625,6 +2670,13 @@ void keyhandler(xcWidget w, caddr_t clientdata, XKeyEvent *event)
 	 /* the current eventmode.  If so, set the HOLD timer.		*/
 
 	 func = boundfunction(areawin->area, keywstate | HOLD_MASK, NULL);
+
+	 /* An action is done at once, because it can drag something */
+
+	 if (eventmode == NORMAL_MODE && boundfunction(areawin->area,
+			keywstate, NULL) == XCF_Action)
+	    func = -1;
+
 	 if (func != -1) {
             areawin->save.x = event->x;
             areawin->save.y = event->y;
