@@ -667,6 +667,22 @@ proc xcircuit::xschem::addvariable {name expr} {
    xcircuit::scope update
 }
 
+proc xcircuit::xschem::showpage {file} {
+   variable origin
+
+   set name [file rootname [file tail $file]]
+   if {![info exists origin($name)] || $origin($name) ne [file dirname $file]} {
+      return 0
+   }
+   foreach page [xcircuit::page list] {
+      if {[lindex [xcircuit::page $page label] 0] eq $name} {
+	 xcircuit::page $page
+	 return 1
+      }
+   }
+   return 0
+}
+
 proc xcircuit::xschem::openschematic {name} {
    if {[regexp {^https?://} $name]} {return [openurl $name]}
    set file $name
@@ -674,7 +690,13 @@ proc xcircuit::xschem::openschematic {name} {
       set file [find $name [pagedir]]
    }
    if {![file isfile $file]} {error "There is no schematic $name"}
-   xcircuit::page load $file
+
+   # Go to its page.  If it has one already, then do not read it again.
+
+   if {![showpage $file]} {
+      xcircuit::page load $file
+      showpage $file
+   }
 }
 
 proc xcircuit::xschem::openurl {name args} {
