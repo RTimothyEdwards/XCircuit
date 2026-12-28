@@ -1205,6 +1205,7 @@ short undo_one_action()
 	 select_connected_pins();
 	 placeselects(-(delta->x), -(delta->y), NULL);
 	 reset_cycles();
+	 calcbbox(areawin->topinstance);
 	 areawin->redraw_needed = True;
 	 drawarea(areawin->area, NULL, NULL);
 	 draw_all_selected();
@@ -1652,6 +1653,7 @@ short redo_one_action()
 	 select_connected_pins();
 	 placeselects(delta->x, delta->y, NULL);
 	 reset_cycles();
+	 calcbbox(areawin->topinstance);
 	 areawin->redraw_needed = True;
 	 drawarea(areawin->area, NULL, NULL);
 	 break;

@@ -2862,6 +2862,7 @@ int xctcl_move(ClientData clientData, Tcl_Interp *interp,
       }
       select_invalidate_netlist();
       placeselects(position.x, position.y, NULL);
+      calcbbox(areawin->topinstance);
       incr_changes(topobject);
    }
    else {
@@ -2923,6 +2924,7 @@ int xctcl_copy(ClientData clientData, Tcl_Interp *interp,
 
       select_invalidate_netlist();
       placeselects(position.x, position.y, NULL);
+      calcbbox(areawin->topinstance);
       incr_changes(topobject);
    }
    else {
