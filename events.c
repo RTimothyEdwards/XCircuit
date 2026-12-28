@@ -6871,7 +6871,9 @@ void drawwindow(xcWidget w, caddr_t clientdata, caddr_t calldata)
 #endif /* !HAVE_CAIRO */
 
    /* Sanity check---specifically to track down an error */
-   if ((areawin->selects == 1) && *(areawin->selectlist) >= topobject->parts) {
+   /* (selections inside of an instance are not in the list of topobject) */
+   if ((areawin->selects == 1) && (areawin->hierstack == NULL) &&
+		*(areawin->selectlist) >= topobject->parts) {
       Wprintf("Internal error!");
       areawin->selects = 0;
       unselect_all();

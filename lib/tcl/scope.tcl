@@ -10,7 +10,7 @@
 #				until button 1 is pressed.
 #   xcircuit::addtraces <nets> ?<scope>?
 #				Add traces to a scope, by default the one that
-#				is selected or the newest one.
+#				is selected, or being edited, or the newest one.
 #
 # Each scope is an object of its own, which contains these parts:
 #
@@ -362,14 +362,9 @@ proc xcircuit::newscope {{nets {}} {position {}}} {
    }
    xcircuit::scope add $newest SCOPETRIGGER [list [expr {8 * $division}] -36]
    addtraces $nets $newest
-   set follow [expr {$position == {}}]
-   if {$follow} {set position [join [xcircuit::here]]}
+   if {$position == {}} {return [xcircuit::scope place $newest]}
    set inst [xcircuit::instance make $name $position]
    if {[xcircuit::select] > 0} {xcircuit::deselect}
-   if {$follow} {
-      xcircuit::element $inst select
-      xcircuit::move selected
-   }
    return $inst
 }
 
@@ -377,9 +372,17 @@ proc xcircuit::newscope {{nets {}} {position {}}} {
 # For the menu:  ask for the nets
 #----------------------------------------------------------------------
 
-proc xcircuit::promptscope {command} {
+proc xcircuit::promptscope {what} {
    global XCOps
 
+   if {$what == "new"} {
+      set command xcircuit::newscope
+   } elseif {[catch scopes::find scope]} {
+      xcircuit::chip::message $scope
+      return
+   } else {
+      set command [list xcircuit::scopes::addto $scope]
+   }
    set XCOps(dialog) scope
    xcircuit::removedialogline textent2 dialog
    .dialog.textent.title.field configure -text \
@@ -391,7 +394,59 @@ proc xcircuit::promptscope {command} {
 
 proc xcircuit::applyscope {command} {
    set nets [regexp -all -inline {\S+} [.dialog.textent.txt get]]
-   if {[catch {$command $nets} result]} {xcircuit::chip::message $result}
+   if {[catch {{*}$command $nets} result]} {xcircuit::chip::message $result}
+}
+
+proc xcircuit::scopes::addto {scope nets} {xcircuit::addtraces $nets $scope}
+
+#----------------------------------------------------------------------
+# The scope that is selected, or that is being edited, or the newest one
+#----------------------------------------------------------------------
+
+proc xcircuit::scopes::find {} {
+   variable newest
+
+   set list [xcircuit::scope list]
+   if {$list == {}} {
+      error "There is no scope.  Make one with \"New scope\"."
+   }
+   set result [lindex $list end 0]
+   foreach scope $list {
+      if {[lindex $scope 0] == $newest} {set result $newest}
+   }
+
+   # This is the name of the selected object, if there is one
+
+   if {[catch {xcircuit::object name} name]} {return $result}
+   foreach scope $list {
+      if {[lindex $scope 1] == [lindex $name 0]} {set result [lindex $scope 0]}
+   }
+   return $result
+}
+
+#----------------------------------------------------------------------
+# Action of the trigger
+#----------------------------------------------------------------------
+
+proc xcircuit::scopetrigger {inst} {
+   variable chip::running
+
+   xcircuit::toggle $inst
+   if {$running || [xcircuit::getparam $inst state] != 1} return
+   if {[xcircuit::scope circuit]} {
+      chip::message "The simulation is not running.  The scope starts with it."
+   } else {
+      chip::message "There is no circuit to simulate."
+   }
+}
+
+#----------------------------------------------------------------------
+# The scale of a trace as text, for its symbol.  "auto" is not known yet.
+#----------------------------------------------------------------------
+
+proc xcircuit::scaletext {scale unit} {
+   if {$scale == "auto" || $unit == "auto"} {return $scale}
+   return $scale$unit
 }
 
 #----------------------------------------------------------------------
@@ -404,23 +459,7 @@ proc xcircuit::addtraces {nets {scope {}}} {
    variable scopes::division
 
    set list [xcircuit::scope list]
-   if {$scope == {}} {
-      if {[xcircuit::select] == 1} {
-	 catch {
-	    set name [xcircuit::instance [xcircuit::select get] object]
-	    foreach one $list {
-	       if {[lindex $one 1] == $name} {set scope [lindex $one 0]}
-	    }
-	 }
-      }
-      if {$scope == {}} {
-	 set scope [lindex $list end 0]
-	 foreach one $list {
-	    if {[lindex $one 0] == $newest} {set scope $newest}
-	 }
-      }
-      if {$scope == {}} {error "There is no scope on any page"}
-   }
+   if {$scope == {}} {set scope [scopes::find]}
    set height [expr {7 * $division}]
    set number 0
    foreach one $list {
@@ -439,5 +478,6 @@ proc xcircuit::addtraces {nets {scope {}}} {
       xcircuit::scope set $scope $part net [list [list Text $net]]
       incr number
    }
+   xcircuit::scope update
    return
 }

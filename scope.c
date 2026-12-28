@@ -45,6 +45,7 @@ extern Display *dpy;
 extern XCWindowData *areawin;
 extern Globaldata xobjs;
 extern int number_colors;
+extern Cursor	appcursors[NUM_CURSORS];
 extern Tcl_Interp *xcinterp;
 
 extern int GetPositionFromList(Tcl_Interp *, Tcl_Obj *, XPoint *);
@@ -116,10 +117,10 @@ static Boolean get_frame(objectptr scope, BBox *frame)
 }
 
 /*----------------------------------------------------------------------*/
-/* The info label of an instance that is a part of a scope, or NULL	*/
+/* The info label of an instance that starts with some text, or NULL	*/
 /*----------------------------------------------------------------------*/
 
-static labelptr scope_label(genericptr element)
+static labelptr find_label(genericptr element, char *start)
 {
    objectptr symbol;
    genericptr *pgen;
@@ -131,12 +132,39 @@ static labelptr scope_label(genericptr element)
       if (!IS_LABEL(*pgen) || TOLABEL(pgen)->pin != INFO) continue;
       for (part = TOLABEL(pgen)->string; part != NULL; part = part->nextpart)
 	 if (part->type == TEXT_STRING) {
-	    if (!strncmp((char *)part->data.string, "scope:", 6))
+	    if (!strncmp((char *)part->data.string, start, strlen(start)))
 	       return TOLABEL(pgen);
 	    break;
 	 }
    }
    return NULL;
+}
+
+/*----------------------------------------------------------------------*/
+/* The info label of an instance that is a part of a scope, or NULL	*/
+/*----------------------------------------------------------------------*/
+
+static labelptr scope_label(genericptr element)
+{
+   return find_label(element, "scope:");
+}
+
+/*----------------------------------------------------------------------*/
+/* Is there anything on any page that chipmunk can simulate?		*/
+/*----------------------------------------------------------------------*/
+
+static Boolean has_circuit(void)
+{
+   objectptr page;
+   int i, j;
+
+   for (i = 0; i < xobjs.pages; i++) {
+      if (xobjs.pagelist[i]->pageinst == NULL) continue;
+      page = xobjs.pagelist[i]->pageinst->thisobject;
+      for (j = 0; j < page->parts; j++)
+	 if (find_label(page->plist[j], "chipmunk:") != NULL) return TRUE;
+   }
+   return FALSE;
 }
 
 /*----------------------------------------------------------------------*/
@@ -765,6 +793,60 @@ static int add_part(Tcl_Interp *interp, objectptr scope, char *name,
 }
 
 /*----------------------------------------------------------------------*/
+/* Put a new scope into the middle of the window, where it follows the	*/
+/* pointer until a button is pressed.  The pointer goes there, too,	*/
+/* because it was in a menu or a dialog window.  Returns the handle.	*/
+/*----------------------------------------------------------------------*/
+
+static int place_scope(Tcl_Interp *interp, objectptr scope)
+{
+   objinstptr libinst, newinst;
+   liblistptr spec;
+   BBox frame;
+   XPoint middle, position;
+   int i;
+
+   if (eventmode != NORMAL_MODE) {
+      Tcl_SetResult(interp, "Finish what you are drawing first", NULL);
+      return TCL_ERROR;
+   }
+   libinst = NULL;
+   for (i = 0; i < xobjs.numlibs; i++)
+      for (spec = xobjs.userlibs[i].instlist; spec != NULL; spec = spec->next)
+	 if (spec->thisinst->thisobject == scope) libinst = spec->thisinst;
+   if (libinst == NULL || !get_frame(scope, &frame)) {
+      Tcl_SetResult(interp, "No such scope", NULL);
+      return TCL_ERROR;
+   }
+
+   unselect_all();
+   window_to_user(areawin->width / 2, areawin->height / 2, &middle);
+   u2u_snap(&middle);
+   position.x = middle.x - frame.lowerleft.x - frame.width / 2;
+   position.y = middle.y - frame.lowerleft.y - frame.height / 2;
+   u2u_snap(&position);
+   newinst = new_objinst(NULL, libinst, position.x, position.y);
+   newinst->color = DEFAULTCOLOR;
+   singlebbox((genericptr *)&newinst);
+   incr_changes(topobject);
+
+   *allocselect() = topobject->parts - 1;
+   areawin->save = areawin->origin = middle;
+   eventmode = MOVE_MODE;
+   reset_cycles();
+   if (areawin->area != NULL) {
+      user_to_window(middle, &position);
+      warppointer(position.x, position.y);
+      XDefineCursor(dpy, areawin->window, ARROW);
+      move_mode_draw(xcDRAW_INIT, NULL);
+      Tk_CreateEventHandler(areawin->area, ButtonMotionMask |
+		PointerMotionMask, (Tk_EventProc *)xctk_drag, NULL);
+   }
+   Tcl_SetObjResult(interp, Tcl_NewHandleObj(newinst));
+   return TCL_OK;
+}
+
+/*----------------------------------------------------------------------*/
 /* Set a parameter of a part of a scope					*/
 /*----------------------------------------------------------------------*/
 
@@ -786,8 +868,11 @@ static int set_part(Tcl_Interp *interp, objectptr scope, Tcl_Obj *handle,
       return TCL_ERROR;
    }
    inst = TOOBJINST(pgen);
-   if (match_param(inst->thisobject, key) == NULL) {
-      Tcl_SetResult(interp, "No such parameter", NULL);
+   ops = match_param(inst->thisobject, key);
+   if (ops == NULL || ops->type == XC_EXPR) {
+      Tcl_SetResult(interp, (ops == NULL) ? "No such parameter" :
+		"The parameter is an expression.  Use xcircuit::setparam.",
+		NULL);
       return TCL_ERROR;
    }
    copyparams(inst, inst);
@@ -807,14 +892,14 @@ static int set_part(Tcl_Interp *interp, objectptr scope, Tcl_Obj *handle,
 int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
 	int objc, Tcl_Obj *const objv[])
 {
-   static char *subCmds[] = {"add", "draw", "freeze", "list", "new", "set",
-	"thaw", "update", NULL};
-   enum SubIdx {AddIdx, DrawIdx, FreezeIdx, ListIdx, NewIdx, SetIdx, ThawIdx,
-	UpdateIdx};
-   static int least[] = {5, 4, 3, 2, 5, 6, 3, 2};
-   static char *usage[] = {"scope symbol position ?color?",
+   static char *subCmds[] = {"add", "circuit", "draw", "freeze", "list",
+	"new", "place", "set", "thaw", "update", NULL};
+   enum SubIdx {AddIdx, CircuitIdx, DrawIdx, FreezeIdx, ListIdx, NewIdx,
+	PlaceIdx, SetIdx, ThawIdx, UpdateIdx};
+   static int least[] = {5, 2, 4, 3, 2, 5, 3, 6, 3, 2};
+   static char *usage[] = {"scope symbol position ?color?", "",
 	"scope {{color zero unit {{time value ...} ...}} ...}", "scope", "",
-	"name width height", "scope part key value", "scope", ""};
+	"name width height", "scope", "scope part key value", "scope", ""};
    int idx, width, height, color = DEFAULTCOLOR;
    objectptr scope;
    livescope *live, *next;
@@ -862,6 +947,10 @@ int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
 	 Tcl_SetObjResult(interp, list);
 	 return TCL_OK;
 
+      case CircuitIdx:
+	 Tcl_SetObjResult(interp, Tcl_NewBooleanObj(has_circuit()));
+	 return TCL_OK;
+
       case UpdateIdx:
 	 drawarea(NULL, NULL, NULL);
 	 return TCL_OK;
@@ -880,6 +969,9 @@ int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
    switch (idx) {
       case DrawIdx:
 	 return draw_scope(interp, scope, objv[3]);
+
+      case PlaceIdx:
+	 return place_scope(interp, scope);
 
       case SetIdx:
 	 return set_part(interp, scope, objv[3], Tcl_GetString(objv[4]),

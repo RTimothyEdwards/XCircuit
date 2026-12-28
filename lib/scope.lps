@@ -8,13 +8,14 @@
 
 % XCircuitLib library objects
 /SCOPETRACE {
-<< /@net (net) /@scale (auto) /@unit (auto) /@offset (0) >> begingate
+<< /@net (net) /@scale (auto) /@unit (auto) /@offset (0)
+/@text () (xcircuit::scaletext {@scale} {@unit}) pop >> begingate
 1 1.00 -8 0 0 0 2 polygon
 1 1.00 -16 64 -16 0 2 polygon
 1 1.00 -20 0 -12 0 2 polygon
 1 1.00 -20 64 -12 64 2 polygon
 mark @net {/Times-Roman cf} ctmk 7 0 1.00 -26 12 label
-mark @unit @scale {/Times-Roman cf} ctmk 7 0 0.65 -26 48 label
+mark @text {/Times-Roman cf} ctmk 7 0 0.65 -26 48 label
 0.180 0.545 0.341 scb
 mark @offset (offset=) {CR} @unit (unit=) {CR} @scale (scale=) {CR} @net (net=) {CR} (scope:trace)
 {/Times-Roman cf} ctmk 12 0 1.00 -100 -80 infolabel
@@ -40,7 +41,7 @@ pop /@state (1) /@mode (continuous)
 (lindex {continuous single triggered {single triggered} {on reset}} 0) pop
 /@net () /@level (2.5) /@edge (rising) (lindex {rising falling} 0) pop
 /@when () (xcircuit::triggertext {@mode} {@net} {@level} {@edge}) pop
-/@action (xcircuit::toggle %h) >> begingate
+/@action (xcircuit::scopetrigger %h) >> begingate
 0 1.00 -20 -20 -20 20 116 20 116 -20 4 polygon
 p_color scb
 241 1.00 0 0 10 0.00 360.00 xcarc

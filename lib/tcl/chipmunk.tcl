@@ -241,7 +241,13 @@ proc xcircuit::chip::getcircuit {} {
 
    array unset found
    array unset kinds
-   array set result [xcircuit::netlist make -quiet -top]
+   if {[catch {xcircuit::netlist make -quiet -top} list]} {
+      if {$list == "No netlist."} {
+	 set list "There is no circuit to simulate on this page."
+      }
+      error $list
+   }
+   array set result $list
    array set globals {}
    set topnames {}
    foreach {name id} $result(globals) {
@@ -266,7 +272,7 @@ proc xcircuit::chip::getcircuit {} {
 	 }
       }
    }
-   if {![info exists circuits]} {error "There is no circuit on this page."}
+   if {![info exists circuits]} {error "There is no circuit to simulate on this page."}
    if {[dict exists $circuits($name) nets]} {
       foreach {id label} [dict get $circuits($name) nets] {
 	 lappend topnames [plain $label] :$id

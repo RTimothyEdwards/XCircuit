@@ -3281,9 +3281,9 @@ proc xcircuit::makemenus {window} {
    $m add command -label "Reset chipmunk simulation" -command \
 	{xcircuit::chipreset}
    $m add command -label "New scope" -command \
-	{xcircuit::promptscope xcircuit::newscope}
+	{xcircuit::promptscope new}
    $m add command -label "Add traces to scope" -command \
-	{xcircuit::promptscope xcircuit::addtraces}
+	{xcircuit::promptscope add}
 
    set m2 [menu $m.pinmenu -tearoff 0]
    $m2 add command -label "Normal label" -command {xcircuit::label type normal}
