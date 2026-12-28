@@ -1034,6 +1034,7 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
    pointertype ehandle;
    Tcl_Obj *lobj;
    int extra = 0, goodobjs = 0;
+   pushlistptr oldstack, newstack;
 
    if (next != NULL) {
       extra = *next;
@@ -1059,6 +1060,17 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
          if (result != TCL_OK) return result;
 	 goodobjs = 0;
 
+	 /* The present selection may be inside of an instance.  This must	*/
+	 /* not have an influence on the handles, but is needed again if	*/
+	 /* they do not replace the selection.  (There is no window while	*/
+	 /* the startup script is running.)					*/
+
+	 oldstack = NULL;
+	 if (areawin != NULL) {
+	    oldstack = areawin->hierstack;
+	    areawin->hierstack = NULL;
+	 }
+
 	 /* Non-integer, non-list types: assume operation is to be applied */
 	 /* to currently selected elements, and return to caller.	   */
 
@@ -1066,10 +1078,12 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
 	    result = Tcl_GetHandleFromObj(interp, objv[1], (void *)&ehandle);
 	    if (result != TCL_OK) {
 	       Tcl_ResetResult(interp);
+	       if (areawin != NULL) areawin->hierstack = oldstack;
 	       return TCL_OK;
 	    }
 	 }
 	 if (numobjs == 0) {
+	    if (areawin != NULL) areawin->hierstack = oldstack;
 	    Tcl_SetResult(interp, "No elements.", NULL);
 	    return TCL_ERROR;
 	 }
@@ -1085,11 +1099,15 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
             result = Tcl_ListObjIndex(interp, objv[1], j, &lobj);
             if (result != TCL_OK) {
 	       free(newselect);
+	       free_stack(&areawin->hierstack);
+	       areawin->hierstack = oldstack;
 	       return result;
 	    }
 	    result = Tcl_GetHandleFromObj(interp, lobj, (void *)&ehandle);
             if (result != TCL_OK) {
 	       free(newselect);
+	       free_stack(&areawin->hierstack);
+	       areawin->hierstack = oldstack;
 	       return result;
 	    }
 	    if (areawin->hierstack != NULL)
@@ -1100,6 +1118,7 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
 
             if (i == -1) {
 	       free_stack(&areawin->hierstack);
+	       areawin->hierstack = oldstack;
 	       Tcl_SetResult(interp, "No such element exists.", NULL);
 	       free(newselect);
 	       return TCL_ERROR;
@@ -1112,6 +1131,8 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
 	 }
 	 if (goodobjs == 0) {
 	    Tcl_SetResult(interp, "No element matches required type.", NULL);
+	    free_stack(&areawin->hierstack);
+	    areawin->hierstack = oldstack;
 	    unselect_all();
 	    free(newselect);
 	    return TCL_ERROR;
@@ -1128,14 +1149,15 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
 	    aselect.selects = goodobjs;
 	    bselect.selectlist = areawin->selectlist;
 	    bselect.selects = areawin->selects;
-	    if (compareselection(&aselect, &bselect)) {
+	    newstack = areawin->hierstack;
+	    areawin->hierstack = oldstack;
+	    if (((newstack == NULL) ? NULL : newstack->thisinst) ==
+			((oldstack == NULL) ? NULL : oldstack->thisinst) &&
+			compareselection(&aselect, &bselect)) {
 	       free(newselect);
+	       free_stack(&newstack);
 	    }
 	    else {
-	       /* The hierarchy belongs to the new selection */
-	       pushlistptr newstack = areawin->hierstack;
-
-	       areawin->hierstack = NULL;
 	       unselect_all();
 	       free_stack(&areawin->hierstack);
 	       areawin->hierstack = newstack;
