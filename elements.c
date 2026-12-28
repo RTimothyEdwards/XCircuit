@@ -2423,6 +2423,9 @@ static void begin_event_mode_drawing(void)
 
    areawin->redraw_ongoing = True;
    newmatrix();
+#ifdef TCL_WRAPPER
+   drawscopes();
+#endif
 }
 
 static void end_event_mode_drawing(void)

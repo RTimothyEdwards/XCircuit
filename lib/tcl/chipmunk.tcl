@@ -683,7 +683,12 @@ proc xcircuit::chip::loop {} {
 		[string match normal* [xcircuit::eventmode]]}]
       if {$quiet && ![xcircuit::netlist valid -top]} {sync}
       chipmunk::runfor 20
-      if {$quiet} {show}
+      if {[string match normal* [xcircuit::eventmode]]} {xcircuit::scopes::update}
+      if {$quiet} {
+	 show
+      } else {
+	 xcircuit::scope update
+      }
    } result]} {
       message $result
       set wait 50
@@ -729,6 +734,7 @@ proc xcircuit::chipstop {} {
    set running 0
    after cancel xcircuit::chip::loop
    xcircuit::netlist glow
+   xcircuit::scopes::finish
    return
 }
 

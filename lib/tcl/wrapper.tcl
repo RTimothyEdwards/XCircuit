@@ -3254,6 +3254,10 @@ proc xcircuit::makemenus {window} {
 	{xcircuit::promptchipload}
    $m add check -label "Simulate with chipmunk" -variable XCOps(chipmunk) \
 	-onvalue true -offvalue false -command {xcircuit::chiptoggle}
+   $m add command -label "New scope" -command \
+	{xcircuit::promptscope xcircuit::newscope}
+   $m add command -label "Add traces to scope" -command \
+	{xcircuit::promptscope xcircuit::addtraces}
 
    set m2 [menu $m.pinmenu -tearoff 0]
    $m2 add command -label "Normal label" -command {xcircuit::label type normal}

@@ -67,6 +67,7 @@ extern int xctcl_here();
 extern int xctcl_start();
 extern int xctcl_netlist();
 extern int xctcl_symschem();
+extern int xctcl_scope();
 extern int xctcl_tag();
 
 typedef struct {
@@ -124,6 +125,7 @@ static cmdstruct xc_commands[] =
    {"netlist", (void *)xctcl_netlist},
    {"symbol", (void *)xctcl_symschem},
    {"schematic", (void *)xctcl_symschem},
+   {"scope", (void *)xctcl_scope},
    {"spice", (void *)xctcl_spice},
    {"svg", (void *)xctcl_svg},
    {"", NULL}  /* sentinel */

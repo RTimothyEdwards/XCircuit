@@ -1,0 +1,897 @@
+/*----------------------------------------------------------------------*/
+/* scope.c --- An oscilloscope as an xcircuit object			*/
+/*									*/
+/* A scope is an object which contains					*/
+/*									*/
+/*	- a frame, which is the bounding box polygon if there is one,	*/
+/*	  or else the largest rectangle;				*/
+/*	- instances of symbols with an info label that starts with	*/
+/*	  "scope:", for each trace, the time axis and the trigger.	*/
+/*									*/
+/* The Tcl procedures in lib/tcl/scope.tcl decide what the symbols mean	*/
+/* and where the data come from.  Here are only the parts of the work	*/
+/* that need the elements of an object which is not being edited, or	*/
+/* that must be fast.							*/
+/*									*/
+/* While a scope is running, its traces are only drawn on the screen,	*/
+/* in all windows that show the scope.  When it stops, they become	*/
+/* polygons in the object.  Their line width is the parameter		*/
+/* "p_wid" of the object, which also is how they are found and	*/
+/* deleted when the scope starts again.					*/
+/*----------------------------------------------------------------------*/
+
+#ifdef TCL_WRAPPER
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+#ifndef _MSC_VER
+#include <X11/Intrinsic.h>
+#include <X11/StringDefs.h>
+#endif
+#include <tk.h>
+
+#ifndef TCL_SIZE_MAX
+typedef int Tcl_Size;
+#endif
+
+#include "xcircuit.h"
+#include "colordefs.h"
+#include "prototypes.h"
+
+extern Display *dpy;
+extern XCWindowData *areawin;
+extern Globaldata xobjs;
+extern int number_colors;
+extern Tcl_Interp *xcinterp;
+
+extern int GetPositionFromList(Tcl_Interp *, Tcl_Obj *, XPoint *);
+extern int SetParameterValue(Tcl_Interp *, oparamptr, Tcl_Obj *);
+
+#define TRACEWIDTH "p_wid"
+#define MAXTRACEPOINTS 30000	/* The number is a short integer */
+
+/* The traces that are only on the screen */
+
+typedef struct _livescope {
+   objectptr scope;
+   polyptr *traces;
+   int number;
+   struct _livescope *next;
+} livescope;
+
+static livescope *livescopes = NULL;
+
+/*----------------------------------------------------------------------*/
+/* Is this one of the traces that were made when a scope stopped?	*/
+/*----------------------------------------------------------------------*/
+
+static Boolean is_trace(genericptr element)
+{
+   eparamptr epp;
+
+   if (!IS_POLYGON(element)) return FALSE;
+   for (epp = element->passed; epp != NULL; epp = epp->next)
+      if (!strcmp(epp->key, TRACEWIDTH)) return TRUE;
+   return FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Get the frame of a scope						*/
+/*----------------------------------------------------------------------*/
+
+static Boolean get_frame(objectptr scope, BBox *frame)
+{
+   genericptr *pgen;
+   polyptr poly;
+   int i, llx, lly, urx, ury;
+   long area, largest = 0;
+
+   for (pgen = scope->plist; pgen < scope->plist + scope->parts; pgen++) {
+      if (!IS_POLYGON(*pgen) || is_trace(*pgen)) continue;
+      poly = TOPOLY(pgen);
+      if (!(poly->style & BBOX) && ((poly->style & UNCLOSED) ||
+		poly->number != 4)) continue;
+      llx = urx = poly->points[0].x;
+      lly = ury = poly->points[0].y;
+      for (i = 1; i < poly->number; i++) {
+	 llx = min(llx, poly->points[i].x);
+	 lly = min(lly, poly->points[i].y);
+	 urx = max(urx, poly->points[i].x);
+	 ury = max(ury, poly->points[i].y);
+      }
+      area = (long)(urx - llx) * (long)(ury - lly);
+      if (area <= 0) continue;
+      if (!(poly->style & BBOX) && area <= largest) continue;
+      largest = area;
+      frame->lowerleft.x = llx;
+      frame->lowerleft.y = lly;
+      frame->width = urx - llx;
+      frame->height = ury - lly;
+      if (poly->style & BBOX) break;
+   }
+   return (largest > 0) ? TRUE : FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* The info label of an instance that is a part of a scope, or NULL	*/
+/*----------------------------------------------------------------------*/
+
+static labelptr scope_label(genericptr element)
+{
+   objectptr symbol;
+   genericptr *pgen;
+   stringpart *part;
+
+   if (!IS_OBJINST(element)) return NULL;
+   symbol = TOOBJINST(&element)->thisobject;
+   for (pgen = symbol->plist; pgen < symbol->plist + symbol->parts; pgen++) {
+      if (!IS_LABEL(*pgen) || TOLABEL(pgen)->pin != INFO) continue;
+      for (part = TOLABEL(pgen)->string; part != NULL; part = part->nextpart)
+	 if (part->type == TEXT_STRING) {
+	    if (!strncmp((char *)part->data.string, "scope:", 6))
+	       return TOLABEL(pgen);
+	    break;
+	 }
+   }
+   return NULL;
+}
+
+/*----------------------------------------------------------------------*/
+/* The text of a label with the parameters of an instance		*/
+/*----------------------------------------------------------------------*/
+
+static Tcl_Obj *label_text(labelptr thislabel, objinstptr thisinst)
+{
+   stringpart *part;
+   Tcl_Obj *text = Tcl_NewObj();
+
+   for (part = thislabel->string; part != NULL;
+		part = nextstringpart(part, thisinst)) {
+      if (part->type == TEXT_STRING)
+	 Tcl_AppendToObj(text, (char *)part->data.string, -1);
+      else if (part->type == RETURN)
+	 Tcl_AppendToObj(text, "\n", 1);
+   }
+   return text;
+}
+
+/*----------------------------------------------------------------------*/
+/* Call a function for each scope that is on any page.  An object with	*/
+/* several instances is only used once.  This ends when the function	*/
+/* returns TRUE.							*/
+/*----------------------------------------------------------------------*/
+
+typedef Boolean (*scopeproc)(objectptr, void *);
+
+static objectptr for_each_scope(scopeproc proc, void *data)
+{
+   objectptr page, scope, *done;
+   objectptr found = NULL;
+   genericptr *pgen, *part;
+   int i, j, number = 0;
+
+   done = (objectptr *)malloc(sizeof(objectptr));
+   for (i = 0; i < xobjs.pages && found == NULL; i++) {
+      if (xobjs.pagelist[i]->pageinst == NULL) continue;
+      page = xobjs.pagelist[i]->pageinst->thisobject;
+      for (pgen = page->plist; pgen < page->plist + page->parts; pgen++) {
+	 if (!IS_OBJINST(*pgen)) continue;
+	 scope = TOOBJINST(pgen)->thisobject;
+	 if (scope->schemtype != NONETWORK) continue;
+	 for (j = 0; j < number; j++)
+	    if (done[j] == scope) break;
+	 if (j < number) continue;
+	 for (part = scope->plist; part < scope->plist + scope->parts; part++)
+	    if (scope_label(*part) != NULL) break;
+	 if (part == scope->plist + scope->parts) continue;
+
+	 done = (objectptr *)realloc(done, (number + 1) * sizeof(objectptr));
+	 done[number++] = scope;
+	 if ((*proc)(scope, data)) {
+	    found = scope;
+	    break;
+	 }
+      }
+   }
+   free(done);
+   return found;
+}
+
+/*----------------------------------------------------------------------*/
+/* Append the description of a scope to a list:  its handle, name and	*/
+/* frame, and the handle, position, color and text of each part		*/
+/*----------------------------------------------------------------------*/
+
+static Boolean list_scope(objectptr scope, void *data)
+{
+   Tcl_Obj *list = (Tcl_Obj *)data;
+   Tcl_Obj *entry, *frameobj, *parts, *partobj;
+   genericptr *pgen;
+   objinstptr inst;
+   labelptr info;
+   BBox frame;
+
+   if (!get_frame(scope, &frame)) return FALSE;
+   entry = Tcl_NewListObj(0, NULL);
+   Tcl_ListObjAppendElement(NULL, entry, Tcl_NewHandleObj(scope));
+   Tcl_ListObjAppendElement(NULL, entry, Tcl_NewStringObj(scope->name, -1));
+   frameobj = Tcl_NewListObj(0, NULL);
+   Tcl_ListObjAppendElement(NULL, frameobj,
+		Tcl_NewIntObj((int)frame.lowerleft.x));
+   Tcl_ListObjAppendElement(NULL, frameobj,
+		Tcl_NewIntObj((int)frame.lowerleft.y));
+   Tcl_ListObjAppendElement(NULL, frameobj,
+		Tcl_NewIntObj((int)frame.lowerleft.x + (int)frame.width));
+   Tcl_ListObjAppendElement(NULL, frameobj,
+		Tcl_NewIntObj((int)frame.lowerleft.y + (int)frame.height));
+   Tcl_ListObjAppendElement(NULL, entry, frameobj);
+
+   parts = Tcl_NewListObj(0, NULL);
+   for (pgen = scope->plist; pgen < scope->plist + scope->parts; pgen++) {
+      if ((info = scope_label(*pgen)) == NULL) continue;
+      inst = TOOBJINST(pgen);
+      partobj = Tcl_NewListObj(0, NULL);
+      Tcl_ListObjAppendElement(NULL, partobj, Tcl_NewHandleObj(inst));
+      Tcl_ListObjAppendElement(NULL, partobj,
+		Tcl_NewIntObj((int)inst->position.x));
+      Tcl_ListObjAppendElement(NULL, partobj,
+		Tcl_NewIntObj((int)inst->position.y));
+      Tcl_ListObjAppendElement(NULL, partobj, Tcl_NewIntObj(inst->color));
+      Tcl_ListObjAppendElement(NULL, partobj, label_text(info, inst));
+      Tcl_ListObjAppendElement(NULL, parts, partobj);
+   }
+   Tcl_ListObjAppendElement(NULL, entry, parts);
+   Tcl_ListObjAppendElement(NULL, list, entry);
+   return FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Find a scope by its handle.  A new one is in a library, but not yet	*/
+/* on a page.								*/
+/*----------------------------------------------------------------------*/
+
+static Boolean is_scope(objectptr scope, void *data)
+{
+   return (scope == (objectptr)data) ? TRUE : FALSE;
+}
+
+static int get_scope(Tcl_Interp *interp, Tcl_Obj *obj, objectptr *scope)
+{
+   unsigned long handle;
+   int part;
+
+   if (sscanf(Tcl_GetString(obj), "H%lx", &handle) == 1) {
+      *scope = for_each_scope(is_scope, (void *)handle);
+      if (*scope != NULL) return TCL_OK;
+      *scope = (objectptr)handle;
+      if (libfindobject(*scope, &part) >= 0 &&
+		(*scope)->schemtype == NONETWORK) return TCL_OK;
+   }
+   Tcl_SetResult(interp, "No such scope", NULL);
+   return TCL_ERROR;
+}
+
+/*----------------------------------------------------------------------*/
+/* Forget the traces on the screen					*/
+/*----------------------------------------------------------------------*/
+
+static void free_live(objectptr scope)
+{
+   livescope **link, *live;
+   int i;
+
+   for (link = &livescopes; *link != NULL; link = &(*link)->next)
+      if ((*link)->scope == scope) break;
+   if (*link == NULL) return;
+   live = *link;
+   *link = live->next;
+   for (i = 0; i < live->number; i++) {
+      free(live->traces[i]->points);
+      free(live->traces[i]);
+   }
+   free(live->traces);
+   free(live);
+}
+
+/*----------------------------------------------------------------------*/
+/* Add a point to the last trace on the screen, or start a new trace	*/
+/* there.  Points that are the same, or on a line with the last two,	*/
+/* are not needed.							*/
+/*----------------------------------------------------------------------*/
+
+static void add_point(livescope *live, Boolean start, int color, float width,
+	int x, int y)
+{
+   polyptr poly;
+   XPoint *last;
+   XPoint corner;
+
+   if (!start) {
+      poly = live->traces[live->number - 1];
+      last = poly->points + poly->number - 1;
+      if (last->x == x && last->y == y) return;
+      if (poly->number > 1 &&
+		((last->x == x && (last - 1)->x == x &&
+		(last->y - (last - 1)->y) * (y - last->y) >= 0) ||
+		(last->y == y && (last - 1)->y == y &&
+		(last->x - (last - 1)->x) * (x - last->x) >= 0))) {
+	 last->x = x;
+	 last->y = y;
+	 return;
+      }
+      if (poly->number < MAXTRACEPOINTS) {
+	 if ((poly->number & (poly->number - 1)) == 0)
+	    poly->points = (XPoint *)realloc(poly->points,
+			2 * poly->number * sizeof(XPoint));
+	 poly->points[poly->number].x = x;
+	 poly->points[poly->number++].y = y;
+	 return;
+      }
+      corner = *last;
+      add_point(live, TRUE, color, width, corner.x, corner.y);
+      add_point(live, FALSE, color, width, x, y);
+      return;
+   }
+
+   poly = (polyptr)malloc(sizeof(polygon));
+   poly->type = POLYGON;
+   poly->color = color;
+   poly->passed = NULL;
+   poly->style = UNCLOSED;
+   poly->width = width;
+   poly->cycle = NULL;
+   poly->number = 1;
+   poly->points = (XPoint *)malloc(sizeof(XPoint));
+   poly->points[0].x = x;
+   poly->points[0].y = y;
+   live->traces = (polyptr *)realloc((char *)live->traces,
+		(live->number + 1) * sizeof(polyptr));
+   live->traces[live->number++] = poly;
+}
+
+/*----------------------------------------------------------------------*/
+/* Set the traces of a scope.  Each trace is a list of the color, the	*/
+/* position of zero, the height of one unit, and the pieces.  A piece	*/
+/* is a list {time value time value ...}, with the time from 0 (left)	*/
+/* to 1 (right).  Whatever is above or below the frame is not shown.	*/
+/*----------------------------------------------------------------------*/
+
+static int draw_scope(Tcl_Interp *interp, objectptr scope, Tcl_Obj *list)
+{
+   Tcl_Obj **traces, **trace, **pieces, **data;
+   Tcl_Size ntraces, nparts, npieces, ndata, i, j, k;
+   livescope *live;
+   oparamptr ops;
+   BBox frame;
+   int color, result = TCL_OK;
+   double zero, unit, t, v, x, y, oldx, oldy, low, high, f, g, ex, ey, clip;
+   float width = 1.0;
+   Boolean start;
+
+   free_live(scope);
+   if (!get_frame(scope, &frame)) return TCL_OK;
+   if (Tcl_ListObjGetElements(interp, list, &ntraces, &traces) != TCL_OK)
+      return TCL_ERROR;
+   if ((ops = match_param(scope, TRACEWIDTH)) != NULL && ops->type == XC_FLOAT)
+      width = ops->parameter.fvalue;
+
+   live = (livescope *)malloc(sizeof(livescope));
+   live->scope = scope;
+   live->traces = (polyptr *)malloc(sizeof(polyptr));
+   live->number = 0;
+   live->next = livescopes;
+   livescopes = live;
+   low = frame.lowerleft.y;
+   high = low + frame.height;
+
+   for (i = 0; i < ntraces && result == TCL_OK; i++) {
+      if (Tcl_ListObjGetElements(interp, traces[i], &nparts, &trace) != TCL_OK)
+	 return TCL_ERROR;
+      if (nparts != 4) {
+	 Tcl_SetResult(interp, "A trace is {color zero unit pieces}", NULL);
+	 return TCL_ERROR;
+      }
+      if (Tcl_GetIntFromObj(interp, trace[0], &color) != TCL_OK ||
+		Tcl_GetDoubleFromObj(interp, trace[1], &zero) != TCL_OK ||
+		Tcl_GetDoubleFromObj(interp, trace[2], &unit) != TCL_OK ||
+		Tcl_ListObjGetElements(interp, trace[3], &npieces, &pieces)
+		!= TCL_OK)
+	 return TCL_ERROR;
+      if (color < DEFAULTCOLOR || color >= number_colors) color = DEFAULTCOLOR;
+
+      for (j = 0; j < npieces; j++) {
+	 if (Tcl_ListObjGetElements(interp, pieces[j], &ndata, &data) != TCL_OK)
+	    return TCL_ERROR;
+	 start = TRUE;
+	 oldx = oldy = 0.0;
+	 for (k = 0; k + 1 < ndata; k += 2) {
+	    if (Tcl_GetDoubleFromObj(interp, data[k], &t) != TCL_OK ||
+			Tcl_GetDoubleFromObj(interp, data[k + 1], &v) != TCL_OK)
+	       return TCL_ERROR;
+	    x = frame.lowerleft.x + min(1.0, max(0.0, t)) * frame.width;
+	    y = zero + v * unit;
+	    if (k > 0) {
+	       /* The part of the line that is in the frame, from f to g */
+	       f = 0.0;
+	       g = 1.0;
+	       for (clip = low; ; clip = high) {
+		  double inside = (clip == low) ? 1.0 : -1.0;
+		  double a = (oldy - clip) * inside, b = (y - clip) * inside;
+		  if (a < 0.0 && b < 0.0) g = -1.0;
+		  else if (a < 0.0) f = max(f, a / (a - b));
+		  else if (b < 0.0) g = min(g, a / (a - b));
+		  if (clip == high) break;
+	       }
+	       if (f <= g) {
+		  if (start || f > 0.0) {
+		     ex = oldx + f * (x - oldx);
+		     ey = oldy + f * (y - oldy);
+		     add_point(live, TRUE, color, width, (int)floor(ex + 0.5),
+				(int)floor(ey + 0.5));
+		  }
+		  ex = oldx + g * (x - oldx);
+		  ey = oldy + g * (y - oldy);
+		  add_point(live, FALSE, color, width, (int)floor(ex + 0.5),
+				(int)floor(ey + 0.5));
+		  start = (g < 1.0) ? TRUE : FALSE;
+	       }
+	       else
+		  start = TRUE;
+	    }
+	    oldx = x;
+	    oldy = y;
+	 }
+      }
+   }
+   return result;
+}
+
+/*----------------------------------------------------------------------*/
+/* Draw the traces of all running scopes in the current window.  This	*/
+/* is called after everything else was drawn.				*/
+/*----------------------------------------------------------------------*/
+
+static void draw_live(livescope *live, float width)
+{
+   int i;
+
+   for (i = 0; i < live->number; i++) {
+      if (live->traces[i]->number < 2) continue;
+      XTopSetForeground(live->traces[i]->color);
+      UDrawPolygon(live->traces[i], width);
+   }
+}
+
+void drawscopes()
+{
+   livescope *live;
+   genericptr *pgen;
+   objinstptr inst;
+   float width, instwidth;
+
+   if (livescopes == NULL || areawin->topinstance == NULL) return;
+   if (eventmode == CATALOG_MODE) return;
+   width = xobjs.pagelist[areawin->page]->wirewidth;
+
+   for (live = livescopes; live != NULL; live = live->next) {
+      if (live->scope == topobject) {
+	 draw_live(live, width);
+	 continue;
+      }
+      for (pgen = topobject->plist; pgen < topobject->plist + topobject->parts;
+		pgen++) {
+	 if (!IS_OBJINST(*pgen)) continue;
+	 inst = TOOBJINST(pgen);
+	 if (inst->thisobject != live->scope || inst->scale == 0.0) continue;
+
+	 /* It is being moved, or it is selected, which is drawn later */
+	 if (inst->type & DRAW_HIDE) continue;
+	 UPushCTM();
+	 UPreMultCTM(DCTM, inst->position, inst->scale, inst->rotation);
+	 instwidth = width;
+	 if (inst->style & LINE_INVARIANT) instwidth /= fabs(inst->scale);
+	 draw_live(live, instwidth);
+	 UPopCTM();
+      }
+   }
+}
+
+/*----------------------------------------------------------------------*/
+/* Before and after the parts list of a scope is changed:  The undo	*/
+/* list and the selections in all windows have positions in this list.	*/
+/* Return FALSE if the scope can't be changed now, because somebody is	*/
+/* editing something in it.						*/
+/*----------------------------------------------------------------------*/
+
+static objectptr selected_object(XCWindowData *window)
+{
+   if (window->hierstack != NULL)
+      return window->hierstack->thisinst->thisobject;
+   return (window->topinstance == NULL) ? NULL : window->topinstance->thisobject;
+}
+
+static genericptr **begin_change(objectptr scope)
+{
+   XCWindowData *win;
+   Undoptr record;
+   genericptr **saved;
+   int i, windows = 0;
+
+   for (win = xobjs.windowlist; win != NULL; win = win->next) {
+      windows++;
+      if (win->topinstance != NULL && win->topinstance->thisobject == scope &&
+		win->event_mode != NORMAL_MODE)
+	 return NULL;
+   }
+
+   for (i = 0; i < 2; i++)
+      for (record = (i == 0) ? xobjs.undostack : xobjs.redostack;
+		record != NULL; record = record->next)
+	 if (record->thisinst != NULL &&
+		record->thisinst->thisobject == scope) {
+	    flush_undo_stack();
+	    break;
+	 }
+
+   saved = (genericptr **)malloc(windows * sizeof(genericptr *));
+   for (win = xobjs.windowlist, windows = 0; win != NULL;
+		win = win->next, windows++) {
+      saved[windows] = NULL;
+      if (selected_object(win) != scope || win->selects == 0) continue;
+      saved[windows] = (genericptr *)malloc(win->selects * sizeof(genericptr));
+      for (i = 0; i < win->selects; i++)
+	 saved[windows][i] = scope->plist[win->selectlist[i]];
+   }
+   return saved;
+}
+
+static void end_change(objectptr scope, genericptr **saved)
+{
+   XCWindowData *win;
+   objinstptr inst;
+   liblistptr spec;
+   genericptr *pgen;
+   int i, j, number, windows = 0;
+
+   for (win = xobjs.windowlist; win != NULL; win = win->next, windows++) {
+      if (saved[windows] == NULL) continue;
+      number = 0;
+      for (i = 0; i < win->selects; i++)
+	 for (j = 0; j < scope->parts; j++)
+	    if (scope->plist[j] == saved[windows][i]) {
+	       win->selectlist[number++] = j;
+	       break;
+	    }
+      win->selects = number;
+      if (number == 0) {
+	 free(win->selectlist);
+	 win->selectlist = NULL;
+	 free_stack(&win->hierstack);
+      }
+      free(saved[windows]);
+   }
+   free(saved);
+
+   /* The bounding boxes of the object and its instances */
+
+   for (i = 0; i < xobjs.numlibs; i++)
+      for (spec = xobjs.userlibs[i].instlist; spec != NULL; spec = spec->next)
+	 if (spec->thisinst->thisobject == scope)
+	    calcbboxvalues(spec->thisinst, NULL);
+   for (i = 0; i < xobjs.pages; i++) {
+      if (xobjs.pagelist[i]->pageinst == NULL) continue;
+      for (pgen = xobjs.pagelist[i]->pageinst->thisobject->plist;
+		pgen < xobjs.pagelist[i]->pageinst->thisobject->plist +
+		xobjs.pagelist[i]->pageinst->thisobject->parts; pgen++) {
+	 if (!IS_OBJINST(*pgen)) continue;
+	 inst = TOOBJINST(pgen);
+	 if (inst->thisobject == scope) calcbboxvalues(inst, NULL);
+      }
+   }
+   incr_changes(scope);
+   for (win = xobjs.windowlist; win != NULL; win = win->next)
+      win->redraw_needed = True;
+}
+
+/*----------------------------------------------------------------------*/
+/* Delete the polygons that were made when the scope stopped		*/
+/*----------------------------------------------------------------------*/
+
+static Boolean thaw_scope(objectptr scope)
+{
+   genericptr **saved;
+   genericptr *old;
+   int i, j, number = 0;
+
+   for (i = 0; i < scope->parts; i++)
+      if (is_trace(scope->plist[i])) number++;
+   if (number == 0) return TRUE;
+   if ((saved = begin_change(scope)) == NULL) return FALSE;
+
+   old = (genericptr *)malloc(number * sizeof(genericptr));
+   number = 0;
+   for (i = j = 0; i < scope->parts; i++) {
+      if (is_trace(scope->plist[i]))
+	 old[number++] = scope->plist[i];
+      else
+	 scope->plist[j++] = scope->plist[i];
+   }
+   scope->parts = j;
+   end_change(scope, saved);
+   for (i = 0; i < number; i++) {
+      free_single(old[i]);
+      free(old[i]);
+   }
+   free(old);
+   return TRUE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Make sure that a scope has the parameter for the width of its traces	*/
+/*----------------------------------------------------------------------*/
+
+static void set_width_parameter(objectptr scope)
+{
+   oparamptr ops;
+
+   if (match_param(scope, TRACEWIDTH) != NULL) return;
+   ops = make_new_parameter(TRACEWIDTH);
+   ops->type = XC_FLOAT;
+   ops->which = P_LINEWIDTH;
+   ops->parameter.fvalue = 1.0;
+   ops->next = scope->params;
+   scope->params = ops;
+}
+
+/*----------------------------------------------------------------------*/
+/* Make the traces on the screen a part of the object			*/
+/*----------------------------------------------------------------------*/
+
+static Boolean freeze_scope(objectptr scope)
+{
+   livescope *live;
+   genericptr **saved;
+   polyptr poly;
+   int i;
+
+   for (live = livescopes; live != NULL; live = live->next)
+      if (live->scope == scope) break;
+   if (live == NULL) return TRUE;
+   if (!thaw_scope(scope)) return FALSE;
+   if ((saved = begin_change(scope)) == NULL) return FALSE;
+
+   set_width_parameter(scope);
+
+   scope->plist = (genericptr *)realloc(scope->plist,
+		(scope->parts + live->number + 1) * sizeof(genericptr));
+   for (i = 0; i < live->number; i++) {
+      poly = live->traces[i];
+      if (poly->number < 2) {
+	 free(poly->points);
+	 free(poly);
+	 continue;
+      }
+      poly->passed = make_new_eparam(TRACEWIDTH);
+      scope->plist[scope->parts++] = (genericptr)poly;
+   }
+   live->number = 0;
+   free_live(scope);
+   end_change(scope, saved);
+   return TRUE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Make an object for a new scope, with nothing but the frame.  It goes	*/
+/* to the user library.  The name is changed if it exists already.	*/
+/*----------------------------------------------------------------------*/
+
+static objectptr new_scope(char *name, int width, int height)
+{
+   int libnum = USERLIB - LIBRARY;
+   Library *lib = xobjs.userlibs + libnum;
+   objectptr scope;
+   polyptr *frame;
+   oparamptr ops;
+   Tcl_Obj *value;
+
+   scope = (objectptr)malloc(sizeof(object));
+   initmem(scope);
+   lib->library = (objectptr *)realloc(lib->library,
+		(lib->number + 1) * sizeof(objectptr));
+   lib->library[lib->number++] = scope;
+
+   NEW_POLY(frame, scope);
+   polydefaults(*frame, 4, 0, 0);
+   (*frame)->style = NORMAL;
+   (*frame)->color = DEFAULTCOLOR;
+   (*frame)->width = 1.0;
+   (*frame)->points[1].y = (*frame)->points[2].y = height;
+   (*frame)->points[2].x = (*frame)->points[3].x = width;
+
+   set_width_parameter(scope);
+   ops = make_new_parameter("action");
+   ops->type = XC_STRING;
+   ops->which = P_SUBSTRING;
+   ops->parameter.string = NULL;
+   ops->next = scope->params;
+   scope->params = ops;
+   value = Tcl_NewStringObj("passthru", -1);
+   Tcl_IncrRefCount(value);
+   SetParameterValue(xcinterp, ops, value);
+   Tcl_DecrRefCount(value);
+
+   snprintf(scope->name, 79, "%s", name);
+   checkname(scope);
+   scope->schemtype = NONETWORK;
+   scope->hidden = False;
+   AddObjectTechnology(scope);
+   calcbbox(addtoinstlist(libnum, scope, FALSE));
+   composelib(USERLIB);
+   return scope;
+}
+
+/*----------------------------------------------------------------------*/
+/* Add an instance of a symbol to a scope.  Returns its handle.		*/
+/*----------------------------------------------------------------------*/
+
+static int add_part(Tcl_Interp *interp, objectptr scope, char *name,
+	XPoint *position, int color)
+{
+   genericptr **saved;
+   objectptr symbol;
+   objinstptr libinst, *newinst;
+
+   symbol = NameToObject(name, &libinst, FALSE);
+   if (symbol == NULL) {
+      Tcl_SetResult(interp, "No such symbol", NULL);
+      return TCL_ERROR;
+   }
+   if ((saved = begin_change(scope)) == NULL) {
+      Tcl_SetResult(interp, "The scope is being edited", NULL);
+      return TCL_ERROR;
+   }
+   NEW_OBJINST(newinst, scope);
+   instancedefaults(*newinst, symbol, position->x, position->y);
+   (*newinst)->color = color;
+   calcbboxinst(*newinst);
+   end_change(scope, saved);
+
+   /* The last one, because end_change() may run other Tcl commands */
+   Tcl_SetObjResult(interp, Tcl_NewHandleObj(scope->plist[scope->parts - 1]));
+   return TCL_OK;
+}
+
+/*----------------------------------------------------------------------*/
+/* Set a parameter of a part of a scope					*/
+/*----------------------------------------------------------------------*/
+
+static int set_part(Tcl_Interp *interp, objectptr scope, Tcl_Obj *handle,
+	char *key, Tcl_Obj *value)
+{
+   unsigned long address;
+   genericptr *pgen = NULL;
+   objinstptr inst;
+   oparamptr ops;
+   int result;
+
+   if (sscanf(Tcl_GetString(handle), "H%lx", &address) == 1)
+      for (pgen = scope->plist; pgen < scope->plist + scope->parts; pgen++)
+	 if ((unsigned long)(*pgen) == address) break;
+   if (pgen == NULL || pgen == scope->plist + scope->parts ||
+		!IS_OBJINST(*pgen)) {
+      Tcl_SetResult(interp, "No such part", NULL);
+      return TCL_ERROR;
+   }
+   inst = TOOBJINST(pgen);
+   if (match_param(inst->thisobject, key) == NULL) {
+      Tcl_SetResult(interp, "No such parameter", NULL);
+      return TCL_ERROR;
+   }
+   copyparams(inst, inst);
+   ops = match_instance_param(inst, key);
+   result = SetParameterValue(interp, ops, value);
+   resolveparams(inst);
+   calcbboxinst(inst);
+   incr_changes(scope);
+   areawin->redraw_needed = True;
+   return result;
+}
+
+/*----------------------------------------------------------------------*/
+/* The Tcl command "xcircuit::scope"					*/
+/*----------------------------------------------------------------------*/
+
+int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
+	int objc, Tcl_Obj *const objv[])
+{
+   static char *subCmds[] = {"add", "draw", "freeze", "list", "new", "set",
+	"thaw", "update", NULL};
+   enum SubIdx {AddIdx, DrawIdx, FreezeIdx, ListIdx, NewIdx, SetIdx, ThawIdx,
+	UpdateIdx};
+   static int least[] = {5, 4, 3, 2, 5, 6, 3, 2};
+   static char *usage[] = {"scope symbol position ?color?",
+	"scope {{color zero unit {{time value ...} ...}} ...}", "scope", "",
+	"name width height", "scope part key value", "scope", ""};
+   int idx, width, height, color = DEFAULTCOLOR;
+   objectptr scope;
+   livescope *live, *next;
+   XPoint position;
+   Boolean done;
+   Tcl_Obj *list;
+   UNUSED(clientData);
+
+   if (objc < 2) {
+      Tcl_WrongNumArgs(interp, 1, objv, "option ?arg ...?");
+      return TCL_ERROR;
+   }
+   if (Tcl_GetIndexFromObj(interp, objv[1], (const char **)subCmds, "option",
+		0, &idx) != TCL_OK)
+      return TCL_ERROR;
+   if (objc != least[idx] && !(idx == AddIdx && objc == 6)) {
+      Tcl_WrongNumArgs(interp, 2, objv, usage[idx]);
+      return TCL_ERROR;
+   }
+
+   switch (idx) {
+      case ListIdx:
+	 list = Tcl_NewListObj(0, NULL);
+	 for (live = livescopes; live != NULL; live = next) {
+	    next = live->next;
+	    if (for_each_scope(is_scope, live->scope) == NULL)
+	       free_live(live->scope);		/* It was deleted */
+	 }
+	 for_each_scope(list_scope, list);
+	 Tcl_SetObjResult(interp, list);
+	 return TCL_OK;
+
+      case NewIdx:
+	 if (Tcl_GetIntFromObj(interp, objv[3], &width) != TCL_OK ||
+		Tcl_GetIntFromObj(interp, objv[4], &height) != TCL_OK)
+	    return TCL_ERROR;
+	 if (width < 1 || height < 1 || width > 16000 || height > 16000) {
+	    Tcl_SetResult(interp, "The size must be from 1 to 16000", NULL);
+	    return TCL_ERROR;
+	 }
+	 scope = new_scope(Tcl_GetString(objv[2]), width, height);
+	 list = Tcl_NewListObj(0, NULL);
+	 Tcl_ListObjAppendElement(NULL, list, Tcl_NewHandleObj(scope));
+	 Tcl_ListObjAppendElement(NULL, list, Tcl_NewStringObj(scope->name, -1));
+	 Tcl_SetObjResult(interp, list);
+	 return TCL_OK;
+
+      case UpdateIdx:
+	 drawarea(NULL, NULL, NULL);
+	 return TCL_OK;
+
+      case AddIdx:
+	 if (get_scope(interp, objv[2], &scope) != TCL_OK) return TCL_ERROR;
+	 if (GetPositionFromList(interp, objv[4], &position) != TCL_OK ||
+		(objc == 6 &&
+		Tcl_GetIntFromObj(interp, objv[5], &color) != TCL_OK))
+	    return TCL_ERROR;
+	 return add_part(interp, scope, Tcl_GetString(objv[3]), &position,
+		color);
+   }
+
+   if (get_scope(interp, objv[2], &scope) != TCL_OK) return TCL_ERROR;
+   switch (idx) {
+      case DrawIdx:
+	 return draw_scope(interp, scope, objv[3]);
+
+      case SetIdx:
+	 return set_part(interp, scope, objv[3], Tcl_GetString(objv[4]),
+		objv[5]);
+
+      case FreezeIdx:
+      case ThawIdx:
+	 done = (idx == FreezeIdx) ? freeze_scope(scope) : thaw_scope(scope);
+	 Tcl_SetObjResult(interp, Tcl_NewBooleanObj(done));
+	 break;
+   }
+   return TCL_OK;
+}
+
+#endif /* TCL_WRAPPER */
