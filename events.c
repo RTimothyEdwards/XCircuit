@@ -3942,6 +3942,7 @@ void exchange()
       return;
    }
 
+   save_window_selects();
    selectno = areawin->selectlist;
    orderlist = (short *)malloc(topobject->parts * sizeof(short));
    for (i = 0; i < topobject->parts; i++) *(orderlist + i) = i;
@@ -3964,6 +3965,7 @@ void exchange()
       *(orderlist + *selectno) = *(orderlist + *(selectno + 1));
       *(orderlist + *(selectno + 1)) = i;
    }
+   restore_window_selects();
    register_for_undo(XCF_Reorder, UNDO_MORE, areawin->topinstance,
 		orderlist, topobject->parts);
 
@@ -4269,9 +4271,11 @@ void delete_one_element(objinstptr thisinstance, genericptr thiselement)
 
    if (genobj == thisobject->plist + thisobject->parts) return;
 
+   save_window_selects();
    for (++genobj; genobj < thisobject->plist + thisobject->parts; genobj++)
       *(genobj - 1) = *genobj;
    thisobject->parts--;
+   restore_window_selects();
 
    if (pinchange) setobjecttype(thisobject);
    incr_changes(thisobject);
@@ -4310,6 +4314,7 @@ objectptr delete_element(objinstptr thisinstance, short *slist, int selects,
       SetForeground(dpy, areawin->gc, BACKGROUND);
    }
 
+   save_window_selects();
    for (selectobj = slist; selectobj < slist + selects; selectobj++) {
       genobj = thisobject->plist + *selectobj;
       if (drawmode) easydraw(*selectobj, DOFORALL);
@@ -4326,6 +4331,8 @@ objectptr delete_element(objinstptr thisinstance, short *slist, int selects,
       thisobject->parts--;
       reviseselect(slist, selects, selectobj);
    }
+   restore_window_selects();
+   redraw_other_windows(thisobject);
    if (pinchange) setobjecttype(thisobject);
 
    if (slist == areawin->selectlist)
@@ -4416,9 +4423,9 @@ short *xc_undelete(objinstptr thisinstance, objectptr delobj, short mode,
 
    for (regen = delobj->plist; regen < delobj->plist + delobj->parts; regen++) {
       PLIST_INCR(thisobject);
-      if (olist == NULL) {
+      if (olist == NULL || *(olist + count) > thisobject->parts) {
          *(slist + count) = thisobject->parts;
-         *(topobject->plist + topobject->parts) = *regen;
+         *(thisobject->plist + thisobject->parts) = *regen;
       }
       else {
          *(slist + count) = *(olist + count);
@@ -5282,11 +5289,9 @@ void delete_tagged(objinstptr thisinst) {
 	          if (*sobj > stmp) (*sobj)--;
 	    }
 
-	    /* Also ensure that this element is not referenced in any	*/
-	    /* netlist.   If it is, remove it and mark the netlist as	*/
-	    /* invalid.							*/
+	    /* delete_element() has removed it from the netlist. */
 
-	    remove_netlist_element(thisobject, *pgen);
+	    invalidate_netlist(thisobject);
 	 }
       }
    }
@@ -6814,8 +6819,61 @@ void drawwindow(xcWidget w, caddr_t clientdata, caddr_t calldata)
 }
 
 /*----------------------------------------------------------------------*/
-/* Draw the current window (areawin).  Check if other windows contain	*/
-/* the same object or one of its ancestors.  If so, redraw them, too.	*/
+/* Is "thisobj" the object "contained", or is that a part of it, on any	*/
+/* level?								*/
+/*----------------------------------------------------------------------*/
+
+static Boolean shows_object(objectptr thisobj, objectptr contained)
+{
+   genericptr *gen;
+
+   if (thisobj == contained) return TRUE;
+   for (gen = thisobj->plist; gen < thisobj->plist + thisobj->parts; gen++)
+      if (*gen != NULL && IS_OBJINST(*gen))
+	 if (shows_object(TOOBJINST(gen)->thisobject, contained)) return TRUE;
+   return FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* An object was changed in the current window.  All other windows which*/
+/* show it must be drawn again, not from their stored image, the next	*/
+/* time that drawarea() is called.  This is done soon in any case.	*/
+/*----------------------------------------------------------------------*/
+
+#ifdef TCL_WRAPPER
+static void draw_when_idle(ClientData clientData)
+{
+   UNUSED(clientData);
+
+   if (areawin != NULL && areawin->topinstance != NULL)
+      drawarea(NULL, NULL, NULL);
+}
+#endif
+
+void redraw_other_windows(objectptr thisobj)
+{
+   XCWindowDataPtr thiswin;
+   Boolean found = FALSE;
+
+   for (thiswin = xobjs.windowlist; thiswin != NULL; thiswin = thiswin->next) {
+      if (thiswin == areawin || thiswin->topinstance == NULL) continue;
+      if (thiswin->redraw_needed ||
+		shows_object(thiswin->topinstance->thisobject, thisobj)) {
+	 thiswin->redraw_needed = True;
+	 found = TRUE;
+      }
+   }
+#ifdef TCL_WRAPPER
+   if (found) {
+      Tcl_CancelIdleCall(draw_when_idle, NULL);
+      Tcl_DoWhenIdle(draw_when_idle, NULL);
+   }
+#endif
+}
+
+/*----------------------------------------------------------------------*/
+/* Draw the current window (areawin), and all other windows.  These use	*/
+/* their stored image, unless redraw_other_windows() was called.	*/
 /*----------------------------------------------------------------------*/
 
 void drawarea(xcWidget w, caddr_t clientdata, caddr_t calldata)
@@ -6833,8 +6891,8 @@ void drawarea(xcWidget w, caddr_t clientdata, caddr_t calldata)
    for (thiswin = xobjs.windowlist;  thiswin != NULL; thiswin = thiswin->next) {
       if (thiswin == focuswin) continue;
 
-      /* Note:  need to check ancestry here, not just blindly redraw	*/
-      /* all the windows all the time.					*/
+      /* Not while the selections do not match the parts lists */
+      if (window_selects_saved()) break;
       areawin = thiswin;
 
 #ifdef HAVE_CAIRO

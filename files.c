@@ -401,6 +401,20 @@ void reset(objectptr localdata, short mode)
 {
   /* short i; (jdk) */
 
+   XCWindowData *win;
+
+   /* Other windows may show the same page */
+
+   for (win = xobjs.windowlist; win != NULL; win = win->next)
+      if (win != areawin && win->selects > 0 && win->topinstance != NULL &&
+		win->topinstance->thisobject == localdata) {
+	 free(win->selectlist);
+	 win->selectlist = NULL;
+	 win->selects = 0;
+	 win->event_mode = NORMAL_MODE;
+      }
+   if (areawin != NULL) redraw_other_windows(localdata);
+
    if (localdata->polygons != NULL || localdata->labels != NULL)
       destroynets(localdata);
 
@@ -5217,6 +5231,8 @@ void setfile(xcWidget button, xcWidget fnamewidget, caddr_t clientdata)
 
 void incr_changes(objectptr thisobj)
 {
+   redraw_other_windows(thisobj);
+
    /* It is assumed that empty pages are meant to be that way */
    /* and are not to be saved, so changes are marked as zero. */
 

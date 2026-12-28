@@ -6217,10 +6217,13 @@ int updatenets(objinstptr uinst, Boolean quiet) {
       if (areawin->selects > 0)
          ssave = remember_selection(areawin->topinstance, areawin->selectlist,
 		areawin->selects);
+      save_window_selects();
       destroynets(thisobject);
       createnets(thisinst, quiet);
+      restore_window_selects();
       if (areawin->selects > 0) {
-         areawin->selectlist = regen_selection(areawin->topinstance, ssave);
+         areawin->selectlist = regen_selection(areawin->topinstance, ssave,
+			&areawin->selects);
          free_selection(ssave);
       }
    }

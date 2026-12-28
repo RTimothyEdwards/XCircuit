@@ -2871,7 +2871,9 @@ int xctcl_copy(ClientData clientData, Tcl_Interp *interp,
       listPtr = SelectToTclList(interp, areawin->selectlist, areawin->selects);
       Tcl_SetObjResult(interp, listPtr);
 
+      select_invalidate_netlist();
       placeselects(position.x, position.y, NULL);
+      incr_changes(topobject);
    }
    else {
       Tcl_WrongNumArgs(interp, 1, objv, "[relative] {x y}");
@@ -7333,9 +7335,11 @@ int xctcl_promptquit(ClientData clientData, Tcl_Interp *interp,
 int xctcl_refresh(ClientData clientData, Tcl_Interp *interp,
 	int objc, Tcl_Obj *const objv[])
 {
-   /* refresh */
-   if (objc != 1) {
-      Tcl_WrongNumArgs(interp, 1, objv, "(no arguments)");
+   /* refresh [all]:  "all" is all windows that show the same drawing */
+   if (objc == 2 && !strcmp(Tcl_GetString(objv[1]), "all"))
+      redraw_other_windows(topobject);
+   else if (objc != 1) {
+      Tcl_WrongNumArgs(interp, 1, objv, "[all]");
       return TCL_ERROR;
    }
    areawin->redraw_needed = True;
