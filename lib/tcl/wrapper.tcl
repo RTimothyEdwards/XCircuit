@@ -2370,6 +2370,8 @@ proc xcircuit::button1action {button cursor action {value {}}} {
 # clicked on in "Action" mode.  The action is a Tcl command in the
 # parameter "action", in which "%h" is the handle of the instance.  An
 # instance without this parameter shows the window with its parameters.
+# If the action is "passthru", then it is the action of the instance that
+# is inside of it at this position (see instance_action() in events.c).
 #----------------------------------------------------------------------
 
 proc xcircuit::action {inst} {

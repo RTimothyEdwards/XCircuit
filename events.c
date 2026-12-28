@@ -1938,35 +1938,70 @@ int eventdispatch(int keywstate, int x, int y)
 /* Do the action of the instance at the cursor (areawin->save).  If	*/
 /* instances overlap, it is the smallest one.  What the action is, is	*/
 /* determined by the Tcl procedure "xcircuit::action".  This does not	*/
-/* depend on what is selected.						*/
+/* depend on what is selected.  If the action is "passthru", then it is	*/
+/* the action of the instance at the cursor inside of that one, which	*/
+/* has a handle like "<outer>/<inner>".					*/
 /*----------------------------------------------------------------------*/
 
 void instance_action()
 {
 #ifdef TCL_WRAPPER
-   genericptr *pgen, found = NULL;
+   objinstptr outer = areawin->topinstance;
+   genericptr *pgen, found;
    short llx, lly, urx, ury;
-   int area, smallest = 0;
+   int area, smallest;
+   XPoint point = areawin->save;
+   Matrix inverse;
+   oparamptr ops;
+   stringpart *part;
    Tcl_Obj *cmd[2];
 
-   for (pgen = topobject->plist; pgen < topobject->plist + topobject->parts;
-		pgen++) {
-      if (!IS_OBJINST(*pgen)) continue;
-      calcinstbbox(pgen, &llx, &lly, &urx, &ury);
-      if (areawin->save.x < llx || areawin->save.x > urx ||
-		areawin->save.y < lly || areawin->save.y > ury) continue;
-      area = (int)(urx - llx) * (int)(ury - lly);
-      if (found == NULL || area <= smallest) {
-	 found = *pgen;
-	 smallest = area;
+   cmd[1] = Tcl_NewObj();
+   Tcl_IncrRefCount(cmd[1]);
+
+   while (1) {
+      found = NULL;
+      smallest = 0;
+      for (pgen = outer->thisobject->plist; pgen < outer->thisobject->plist +
+		outer->thisobject->parts; pgen++) {
+	 if (!IS_OBJINST(*pgen)) continue;
+	 llx = lly = 32767;
+	 urx = ury = -32768;
+	 calcbboxsingle(pgen, outer, &llx, &lly, &urx, &ury);
+	 if (point.x < llx || point.x > urx || point.y < lly || point.y > ury)
+	    continue;
+	 area = (int)(urx - llx) * (int)(ury - lly);
+	 if (found == NULL || area <= smallest) {
+	    found = *pgen;
+	    smallest = area;
+	 }
       }
+      if (found == NULL) {
+	 Tcl_DecrRefCount(cmd[1]);
+	 return;
+      }
+      if (outer != areawin->topinstance) Tcl_AppendToObj(cmd[1], "/", 1);
+      outer = TOOBJINST(&found);
+      Tcl_AppendPrintfToObj(cmd[1], "H%08lX", (unsigned long)outer);
+
+      /* Is the action the one of something inside? */
+
+      ops = find_param(outer, "action");
+      if (ops == NULL || ops->type != XC_STRING || outer->scale == 0.0) break;
+      for (part = ops->parameter.string; part != NULL &&
+		part->type != TEXT_STRING && part->type != PARAM_END;
+		part = part->nextpart);
+      if (part == NULL || part->type != TEXT_STRING ||
+		strcmp((char *)part->data.string, "passthru")) break;
+
+      UResetCTM(&inverse);
+      UPreMultCTM(&inverse, outer->position, outer->scale, outer->rotation);
+      InvertCTM(&inverse);
+      UTransformbyCTM(&inverse, &point, &point, 1);
    }
-   if (found == NULL) return;
 
    cmd[0] = Tcl_NewStringObj("xcircuit::action", -1);
-   cmd[1] = Tcl_NewHandleObj(found);
    Tcl_IncrRefCount(cmd[0]);
-   Tcl_IncrRefCount(cmd[1]);
    if (Tcl_EvalObjv(xcinterp, 2, cmd, TCL_EVAL_GLOBAL) != TCL_OK) {
       snprintf(_STR2, 250, "%s", Tcl_GetStringResult(xcinterp));
       Wprintf("%s", _STR2);
@@ -1985,6 +2020,13 @@ void instance_action()
 int functiondispatch(int function, short value, int x, int y)
 {
    int result = 0;
+
+   /* Elements that are selected inside of an instance, such as in	*/
+   /* Action mode, are not visible as selected.  Nothing that is done	*/
+   /* in the window is meant for them.					*/
+
+   if (areawin->hierstack != NULL && eventmode == NORMAL_MODE)
+      unselect_all();
 
    switch (eventmode) {
       case MOVE_MODE:
@@ -4284,6 +4326,12 @@ void elementvflip(XPoint *position)
 
 void deletebutton(int x, int y)
 {
+   if (areawin->hierstack != NULL) {
+      /* The selections are not in this object */
+      unselect_all();
+      Wprintf("Descend into the object to delete a part of it.");
+      return;
+   }
    UNUSED(x); UNUSED(y);
 
    if (checkselect(ALL_TYPES)) {
@@ -6666,6 +6714,7 @@ void draw_grids(void)
 void draw_fixed(void)
 {
    Boolean old_ongoing;
+   pushlistptr selstack;
 #ifndef HAVE_CAIRO
    Window old_window;
 #endif /* !HAVE_CAIRO */
@@ -6776,11 +6825,17 @@ void draw_fixed(void)
 
    SetForeground(dpy, areawin->gc, FOREGROUND);
 
-   /* Initialize hierstack */
-   if (areawin->hierstack) free_stack(&areawin->hierstack);
+   /* Initialize hierstack.  It is used for the drawing, but it also	*/
+   /* belongs to the selections, if they are inside of an instance.	*/
+   selstack = areawin->hierstack;
+   areawin->hierstack = NULL;
    UDrawObject(areawin->topinstance, TOPLEVEL, FOREGROUND,
 		xobjs.pagelist[areawin->page]->wirewidth, &areawin->hierstack);
    if (areawin->hierstack) free_stack(&areawin->hierstack);
+   if (areawin->selects > 0)
+      areawin->hierstack = selstack;
+   else
+      free_stack(&selstack);
 
 #ifdef HAVE_CAIRO 
    if (areawin->fixed_pixmap)

@@ -2495,6 +2495,14 @@ static void end_event_mode_drawing_final(void)
 static void draw_fixed_without_selection(void)
 {
    int idx;
+
+   /* Elements that are selected inside of an instance are not drawn	*/
+   /* separately (see draw_all_selected()).				*/
+
+   if (areawin->hierstack != NULL) {
+      draw_fixed();
+      return;
+   }
    for (idx = 0; idx < areawin->selects; idx++)
       SELTOGENERIC(&areawin->selectlist[idx])->type |= DRAW_HIDE;
    draw_fixed();
