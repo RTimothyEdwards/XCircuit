@@ -71,7 +71,7 @@ void xc_cairo_set_color(int coloridx)
 {
    colorindex *xcc;
 
-   if (coloridx >= number_colors) return;
+   if (coloridx < 0 || coloridx >= number_colors) return;
 
    xcc = &colorlist[coloridx];
    cairo_set_source_rgb(areawin->cr,

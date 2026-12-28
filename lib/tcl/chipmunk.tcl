@@ -984,15 +984,13 @@ proc xcircuit::simmeter {{position {0 0}}} {
 
 #----------------------------------------------------------------------
 # The digital value (0, 1 or x) of the net at a position, for symbols which
-# show it, such as an LED
+# show it, such as an LED.  It is x if nothing is simulated.
 #----------------------------------------------------------------------
 
 proc xcircuit::simlogic {{position {0 0}}} {
    variable chip::running
 
-   if {!$running || [catch {chip::netvoltage $position} value]} {
-      return -code error {}
-   }
+   if {!$running || [catch {chip::netvoltage $position} value]} {return x}
    return $value
 }
 

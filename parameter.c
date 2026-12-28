@@ -553,9 +553,9 @@ int epsubstitute(genericptr thiselem, objectptr thisobj, objinstptr pinst,
    eparamptr epp;
    oparamptr dps, ops;
    int retval = -1;
-   int i, k, ival, diff;
+   int i, k, ival = 0, diff;
    char *key;
-   float fval;
+   float fval = 0.0;
    XPoint *setpt;
    char *promoted;
 
@@ -593,6 +593,12 @@ int epsubstitute(genericptr thiselem, objectptr thisobj, objinstptr pinst,
 	       if ((promoted = evaluate_expr(thisobj, dps, pinst)) == NULL) continue;
 	       if (sscanf(promoted, "%g", &fval) == 1)
 	          ival = (int)(fval + ((fval < 0) ? -0.5 : 0.5));
+	       else if (dps->which != P_SUBSTRING && dps->which != P_EXPRESSION &&
+			!(epp->flags & P_INDIRECT)) {
+		  /* The result is not a number.  Keep the present value. */
+		  free(promoted);
+		  continue;
+	       }
 	       free(promoted);
 	       break;
 	 }
