@@ -8,14 +8,21 @@
 
 % XCircuitLib library objects
 /SCOPETRACE {
-<< /@net (net) /@scale (auto) /@unit (auto) /@offset (0)
-/@text () (xcircuit::scaletext {@scale} {@unit}) pop >> begingate
+<</p_color {0.000 0.000 0.000 }
+(xcircuit::light [expr {@_levels != 0}])
+pop /@net (net) /@scale (auto) /@unit (auto) /@offset (0) /@_levels (0)
+/@_text () (xcircuit::scaletext {@scale} {@unit}) pop
+/@action (xcircuit::traceclick %h %x %y) >> begingate
 1 1.00 -8 0 0 0 2 polygon
 1 1.00 -16 64 -16 0 2 polygon
 1 1.00 -20 0 -12 0 2 polygon
 1 1.00 -20 64 -12 64 2 polygon
+p_color scb
+241 1.00 -16 32 7 0.00 360.00 xcarc
+sce
+1 1.00 -16 32 7 0.00 360.00 xcarc
 mark @net {/Times-Roman cf} ctmk 7 0 1.00 -26 12 label
-mark @text {/Times-Roman cf} ctmk 7 0 0.65 -26 48 label
+mark @_text {/Times-Roman cf} ctmk 7 0 0.65 -26 48 label
 0.180 0.545 0.341 scb
 mark @offset (offset=) {CR} @unit (unit=) {CR} @scale (scale=) {CR} @net (net=) {CR} (scope:trace)
 {/Times-Roman cf} ctmk 12 0 1.00 -100 -80 infolabel
@@ -36,11 +43,12 @@ endgate
 
 /SCOPETRIGGER {
 <</p_color {0.000 0.000 0.000 }
-(xcircuit::light @state)
-pop /@state (1) /@mode (continuous)
+(xcircuit::light [expr {@state && @_active}])
+pop /@state (1) /@_active (1) /@_status () /@mode (continuous)
 (lindex {continuous single triggered {single triggered} {on reset}} 0) pop
 /@net () /@level (2.5) /@edge (rising) (lindex {rising falling} 0) pop
-/@when () (xcircuit::triggertext {@mode} {@net} {@level} {@edge}) pop
+/@_when () (xcircuit::triggertext {@mode} {@net} {@level} {@edge} {@_status})
+pop
 /@action (xcircuit::scopetrigger %h) >> begingate
 0 1.00 -20 -20 -20 20 116 20 116 -20 4 polygon
 p_color scb
@@ -48,7 +56,7 @@ p_color scb
 sce
 1 1.00 0 0 10 0.00 360.00 xcarc
 (Trigger) {/Times-Roman cf} 2 4 0 0.80 18 0 label
-mark @when {CR} @mode {/Times-Roman cf} ctmk 12 0 0.65 -20 -28 label
+mark @_when {CR} @mode {/Times-Roman cf} ctmk 12 0 0.65 -20 -28 label
 0.180 0.545 0.341 scb
 mark @edge (edge=) {CR} @level (level=) {CR} @net (net=) {CR} @mode (mode=)
 {CR} @state (state=) {CR} (scope:trigger)
@@ -58,16 +66,16 @@ endgate
 
 /SCOPEBARS {
 <</p_color {0.000 0.000 0.000 }
-(xcircuit::light [expr {@count != 0}])
-pop /@type (Time) /@count (0) /@action (xcircuit::scopebars %h) >> begingate
+(xcircuit::light [expr {@_count != 0}])
+pop /@type (Time) /@_count (0) /@action (xcircuit::scopebars %h) >> begingate
 0 1.00 -20 -20 -20 20 112 20 112 -20 4 polygon
 p_color scb
 241 1.00 0 0 10 0.00 360.00 xcarc
 sce
 1 1.00 0 0 10 0.00 360.00 xcarc
-mark @count ( ) @type {/Times-Roman cf} ctmk 4 0 0.80 18 0 label
+mark @_count ( ) @type {/Times-Roman cf} ctmk 4 0 0.80 18 0 label
 0.180 0.545 0.341 scb
-mark @count (count=) {CR} @type (type=) {CR} (scope:bars) {/Times-Roman cf}
+mark @type (type=) {CR} (scope:bars) {/Times-Roman cf}
 ctmk 12 0 1.00 -20 -50 infolabel
 endgate
 } def
@@ -84,11 +92,11 @@ endgate
 } def
 
 /SCOPELEVEL {
-<< /p_xps -640 /@name (1) /@net () /@value () /@action (xcircuit::scopedrag %h)
+<< /p_xps -640 /@name (1) /@net () /@_value () /@action (xcircuit::scopedrag %h)
 >> begingate
 3 1.00 0 0 p_xps 0 2 polygon
 248 1.00 0 0 12 8 12 -8 3 polygon
-mark @value ( ) @name {/Times-Roman cf} ctmk 4 0 0.80 18 0 label
+mark @_value ( ) @name {/Times-Roman cf} ctmk 4 0 0.80 18 0 label
 0.180 0.545 0.341 scb
 mark @net (net=) {CR} @name (name=) {CR} (scope:level) {/Times-Roman cf}
 ctmk 12 0 1.00 18 -20 infolabel
@@ -96,11 +104,11 @@ endgate
 } def
 
 /SCOPEROW {
-<< /@name () /@a () /@b () /@difference () >> begingate
-mark @name {/Times-Roman cf} ctmk 4 0 0.80 0 0 label
-mark @a {/Times-Roman cf} ctmk 4 0 0.80 130 0 label
-mark @b {/Times-Roman cf} ctmk 4 0 0.80 270 0 label
-mark @difference {/Times-Roman cf} ctmk 4 0 0.80 410 0 label
+<< /@_name () /@_a () /@_b () /@_difference () >> begingate
+mark @_name {/Times-Roman cf} ctmk 4 0 0.80 0 0 label
+mark @_a {/Times-Roman cf} ctmk 4 0 0.80 130 0 label
+mark @_b {/Times-Roman cf} ctmk 4 0 0.80 270 0 label
+mark @_difference {/Times-Roman cf} ctmk 4 0 0.80 410 0 label
 0.180 0.545 0.341 scb
 (scope:row) {/Times-Roman cf} 2 12 0 1.00 -100 -20 infolabel
 endgate

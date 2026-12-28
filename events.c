@@ -2084,7 +2084,8 @@ int functiondispatch(int function, short value, int x, int y)
    /* Action mode, are not visible as selected.  Nothing that is done	*/
    /* in the window is meant for them.					*/
 
-   if (areawin->hierstack != NULL && eventmode == NORMAL_MODE)
+   if (areawin->hierstack != NULL && eventmode == NORMAL_MODE &&
+		function != XCF_Action)
       unselect_all();
 
    switch (eventmode) {

@@ -22,7 +22,8 @@
 #			the net, and the scale is 5V, or for a current the one
 #			that fits to the first sweep.  The trace has the
 #			color of this part.  It is not shown when the part is
-#			above or below the frame.
+#			above or below the frame.  A click on its dot turns on
+#			one or two level bars for this trace.
 #   SCOPETIME		"time" is the time of one division
 #   SCOPETRIGGER	"state" is 1 while the scope is running.  "mode" is
 #			  continuous	   one sweep after the other
@@ -31,12 +32,13 @@
 #					   "level" in the direction "edge"
 #			  single triggered the same, but only one sweep
 #			  on reset	   a sweep when the time begins at 0
-#			Without "net", it is the uppermost trace.
-#   SCOPEBARS		buttons for no, one or two bars of the "type" Time or
-#			Level
+#			Without "net", it is the uppermost trace.  The light
+#			is off while the trigger waits.
+#   SCOPEBARS		button for no, one or two time bars
 #   SCOPEBAR		a time bar
 #   SCOPELEVEL		a level bar, which shows the value of the trace "net"
-#			at its height
+#			at its height.  The first one begins at the highest
+#			value of the trace, and the second one at the lowest.
 #   SCOPEROW		one row of the table with the values at the bars.
 #			The rows are made and deleted with the bars.
 #
@@ -67,6 +69,9 @@ namespace eval xcircuit::scopes {
 				;# which still has the values
    variable shown		;# Text that is shown, "part,key"
    variable lastshown 0		;# When the values were shown, in ms
+   variable begun		;# Number of sweeps, and when the last one was
+				;# seen (in ms), of each scope that is running
+   array set begun {}
    array set stopped {}
    array set shown {}
    array set recorder {}
@@ -173,9 +178,11 @@ proc xcircuit::scopes::parse {scope} {
 # What the trigger waits for, as text for its symbol
 #----------------------------------------------------------------------
 
-proc xcircuit::triggertext {mode net level edge} {
-   if {![string match -nocase *triggered* $mode]} return
-   return [string trim "$net $edge, $level"]
+proc xcircuit::triggertext {mode net level edge {status {}}} {
+   if {[string match -nocase *triggered* $mode]} {
+      set status [string trim "$net $edge, $level   $status"]
+   }
+   return $status
 }
 
 #----------------------------------------------------------------------
@@ -297,13 +304,48 @@ proc xcircuit::scopes::start {handle} {
 
 proc xcircuit::scopes::stop {handle} {
    variable recorder
+   variable begun
    variable stopped
 
    if {![xcircuit::scope freeze $handle]} {return 0}
    forget $handle
+   unset -nocomplain begun($handle)
+   catch {
+      foreach scope [xcircuit::scope list] {
+	 if {[lindex $scope 0] == $handle} {
+	    showtrigger $handle [parse $scope]
+	 }
+      }
+   }
    set stopped($handle) $recorder($handle)
    unset recorder($handle)
    return 1
+}
+
+# The light of the trigger is off while the recorder waits for the next sweep.
+# With many triggers it does not flicker, because it stays on for half a second.
+
+proc xcircuit::scopes::showtrigger {handle values} {
+   variable recorder
+   variable begun
+
+   set trigger [dict get $values trigger]
+   if {$trigger == {}} return
+   set active 1
+   if {[info exists recorder($handle)] &&
+		[chipmunk::record running $recorder($handle)]} {
+      lassign [chipmunk::record state $recorder($handle)] number waiting
+      set now [clock milliseconds]
+      if {![info exists begun($handle)]} {
+	 set begun($handle) [list 0 0]
+      }
+      if {$number != [lindex $begun($handle) 0]} {
+	 set begun($handle) [list $number $now]
+      }
+      if {$waiting && $now - [lindex $begun($handle) 1] > 500} {set active 0}
+   }
+   show $handle $trigger _active $active
+   show $handle $trigger _status [expr {$active ? {} : "waiting"}]
 }
 
 proc xcircuit::scopes::forget {handle} {
@@ -340,6 +382,7 @@ proc xcircuit::scopes::update {} {
 	 if {![info exists recorder($handle)]} continue
 	 record $handle $values
 	 draw $handle $values
+	 showtrigger $handle $values
 
 	 # The end of a single sweep
 
@@ -398,17 +441,14 @@ proc xcircuit::newscope {{nets {}} {position {}}} {
    variable scopes::division
 
    if {[xcircuit::select] > 0} {xcircuit::deselect}
-   lassign [xcircuit::scope new scope1 [expr {10 * $division}] \
-		[expr {7 * $division}]] newest name
+   lassign [xcircuit::scope new scope1 [expr {20 * $division}] \
+		[expr {14 * $division}]] newest name
    if {[catch {xcircuit::scope add $newest SCOPETIME {0 -16}}]} {
       xcircuit::library load scope.lps
       xcircuit::scope add $newest SCOPETIME {0 -16}
    }
-   foreach {type x} {Time 180 Level 340} {
-      set part [xcircuit::scope add $newest SCOPEBARS [list $x -36]]
-      scopes::setpart $newest $part type $type
-   }
-   xcircuit::scope add $newest SCOPETRIGGER [list [expr {8 * $division}] -36]
+   xcircuit::scope add $newest SCOPEBARS {180 -36}
+   xcircuit::scope add $newest SCOPETRIGGER [list [expr {18 * $division}] -36]
    addtraces $nets $newest
    if {$position == {}} {return [xcircuit::scope place $newest]}
    set inst [xcircuit::instance make $name $position]
@@ -509,10 +549,10 @@ proc xcircuit::scopes::movebar {handle values x y} {
       xcircuit::scope drag $handle $bar x
    } elseif {$levels != {}} {
       lassign [nearest $levels 3 $y] name bar oldx oldy
-      setlevel $handle $values $bar $x $oldx $y
+      xcircuit::scope move $handle $bar [list $oldx $y]
       xcircuit::scope drag $handle $bar y
    } else {
-      xcircuit::chip::notice "Turn on the time or level bars to measure."
+      xcircuit::chip::notice "Turn on time bars, or level bars at the dot of a trace, to measure."
       return
    }
    showvalues
@@ -531,28 +571,27 @@ proc xcircuit::scopes::nearest {list index position} {
    return $best
 }
 
-# Put a level bar to a height.  It is for the trace that is nearest at x.
+#----------------------------------------------------------------------
+# Action of a trace:  A click on its dot is for the level bars.  Elsewhere,
+# show the parameters.
+#----------------------------------------------------------------------
 
-proc xcircuit::scopes::setlevel {handle values bar x barx y} {
-   set least {}
-   foreach trace [dict get $values traces] {
-      lassign $trace key inst net color height offset scale unit
-      set value [valueat $handle $values $trace $x]
-      if {$value != {} && $scale != "auto"} {
-	 set height [toheight $trace $value]
-      }
-      set distance [expr {abs($height - $y)}]
-      if {$least == {} || $distance < $least} {
-	 set least $distance
-	 set best [list $net $color]
-      }
+proc xcircuit::traceclick {inst x y} {
+   if {abs($x + 16) > 14 || abs($y - 32) > 14} {
+      editparams $inst
+      return
    }
-   if {$least == {}} {
-      xcircuit::scope move $handle $bar [list $barx $y]
-   } else {
-      lassign $best net color
-      setpart $handle $bar net $net
-      xcircuit::scope move $handle $bar [list $barx $y] $color
+   set part [lindex [split $inst /] end]
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   foreach scope [xcircuit::scope list] {
+      set values [scopes::parse $scope]
+      foreach trace [dict get $values traces] {
+	 if {[lindex $trace 1] != $part} continue
+	 scopes::levelbars [lindex $scope 0] $values $trace
+	 scopes::showvalues
+	 xcircuit::scope update
+	 return
+      }
    }
 }
 
@@ -590,7 +629,7 @@ proc xcircuit::scopes::newpart {handle symbol position {color -1}} {
 }
 
 #----------------------------------------------------------------------
-# Action of the buttons:  one more bar, or none after two
+# Action of the button for time bars:  one more bar, or none after two
 #----------------------------------------------------------------------
 
 proc xcircuit::scopebars {inst} {
@@ -601,12 +640,8 @@ proc xcircuit::scopebars {inst} {
 	 if {[lindex $part 0] != $button} continue
 	 set handle [lindex $scope 0]
 	 set values [scopes::parse $scope]
-	 if {[string match -nocase *type=t* [lindex $part 4]]} {
-	    set count [scopes::timebars $handle $values]
-	 } else {
-	    set count [scopes::levelbars $handle $values]
-	 }
-	 scopes::setpart $handle $button count $count
+	 scopes::setpart $handle $button _count \
+			[scopes::timebars $handle $values]
 	 scopes::showvalues
 	 xcircuit::scope update
 	 return
@@ -629,20 +664,56 @@ proc xcircuit::scopes::timebars {handle values} {
    return [incr count]
 }
 
-proc xcircuit::scopes::levelbars {handle values} {
-   set levels [dict get $values levels]
+# The same for the level bars of one trace.  The first one begins at its highest
+# value, and the second one at the lowest.
+
+proc xcircuit::scopes::levelbars {handle values trace} {
+   lassign $trace key inst net color height offset scale unit
    lassign [dict get $values frame] left bottom right top
-   set count [llength $levels]
-   if {$count >= 2} {
-      foreach bar $levels {xcircuit::scope remove $handle [lindex $bar 1]}
-      return 0
+   set bars [lsearch -all -inline -exact -index 4 [dict get $values levels] $net]
+   if {[llength $bars] >= 2} {
+      foreach bar $bars {xcircuit::scope remove $handle [lindex $bar 1]}
+      return
    }
-   set name [expr {[lindex $levels 0 0] == "1" ? 2 : 1}]
-   set y [expr {$top - ($top - $bottom) * $name / 3}]
-   set bar [newpart $handle SCOPELEVEL [list $right $y]]
+   set name [expr {[lindex $bars 0 0] == "1" ? 2 : 1}]
+   set y [expr {$name == 1 ? $height + 64 : $height}]
+   set range [range $handle $values $trace]
+   if {$range != {} && $scale != "auto"} {
+      set y [expr {round([toheight $trace [lindex $range $name-1]])}]
+   }
+   set y [expr {max($bottom, min($top, $y))}]
+   set bar [newpart $handle SCOPELEVEL [list $right $y] $color]
    setpart $handle $bar name $name
-   setlevel $handle $values $bar [expr {($left + $right) / 2}] $right $y
-   return [incr count]
+   setpart $handle $bar net $net
+}
+
+# The highest and the lowest value of a trace, or {}
+
+proc xcircuit::scopes::range {handle values trace} {
+   variable recorder
+   variable stopped
+
+   lassign [dict get $values frame] left bottom right top
+   set list {}
+   foreach array {recorder stopped} {
+      if {[info exists ${array}($handle)] && $list == {}} {
+	 catch {
+	    foreach piece [chipmunk::record get [set ${array}($handle)] \
+			[lindex $trace 0] 500] {
+	       foreach {time value} $piece {lappend list $value}
+	    }
+	 }
+      }
+   }
+   if {$list == {}} {
+      for {set x $left} {$x <= $right} {incr x 8} {
+	 set value [valueat $handle $values $trace $x]
+	 if {$value != {}} {lappend list $value}
+      }
+   }
+   if {$list == {}} return
+   set list [lsort -real $list]
+   return [list [lindex $list end] [lindex $list 0]]
 }
 
 #----------------------------------------------------------------------
@@ -697,8 +768,6 @@ proc xcircuit::scopes::showvalues {{interval 0}} {
    set lastshown $now
    foreach scope [xcircuit::scope list] {
       set values [parse $scope]
-      if {[dict get $values bars] == {} && [dict get $values levels] == {} &&
-		[dict get $values rows] == {}} continue
 
       # The scope may be edited at the moment.  Then try it again later.
 
@@ -709,7 +778,7 @@ proc xcircuit::scopes::showvalues {{interval 0}} {
 proc xcircuit::scopes::showtable {handle values} {
    lassign [dict get $values frame] left bottom right top
    set bars [lrange [dict get $values bars] 0 1]
-   set levels [lrange [dict get $values levels] 0 1]
+   set levels [dict get $values levels]
    set table {}
 
    # The bars are as long as the frame, and at its edge
@@ -761,31 +830,38 @@ proc xcircuit::scopes::showtable {handle values} {
       }
    }
 
-   # The level bars show their own values, and the table the difference
+   # The level bars show their own values.  The table shows the difference if a
+   # trace has two of them.  Bars of traces that are gone are deleted.
 
-   set names {}
-   set measured {}
-   foreach bar $levels {
-      lassign $bar name inst x y net color
-      lappend names $name
-      set text {}
-      foreach trace [dict get $values traces] {
-	 if {[lindex $trace 2] != $net || [lindex $trace 6] == "auto"} continue
-	 set unit [lindex $trace 7]
-	 set value [tovalue $trace $y]
-	 if {[lindex $trace 3] != $color} {
-	    xcircuit::scope move $handle $inst [list $x $y] [lindex $trace 3]
+   set differences {}
+   foreach trace [dict get $values traces] {
+      lassign $trace key inst net color height offset scale unit
+      set measured {}
+      set rest {}
+      foreach bar $levels {
+	 if {[lindex $bar 4] != $net} {
+	    lappend rest $bar
+	    continue
 	 }
-	 lappend measured $net $value
-	 set text [quantity $value $unit]
-	 break
+	 lassign $bar name part x y barnet barcolor
+	 if {$barcolor != $color} {
+	    xcircuit::scope move $handle $part [list $x $y] $color
+	 }
+	 set value {}
+	 if {$scale != "auto"} {set value [tovalue $trace $y]}
+	 show $handle $part _value [quantity $value $unit]
+	 lappend measured $value
       }
-      show $handle $inst value $text
+      set levels $rest
+      show $handle $inst _levels [llength $measured]
+      if {[llength $measured] != 2 || {} in $measured} continue
+      lassign $measured a b
+      lappend differences [list $color $net [quantity $a $unit] \
+		[quantity $b $unit] [quantity [expr {$a - $b}] $unit]]
    }
-   if {[llength $measured] == 4 && [lindex $measured 0] == [lindex $measured 2]} {
-      set difference [expr {[lindex $measured 3] - [lindex $measured 1]}]
-      lappend table [list -1 "Level [lindex $names 1]-[lindex $names 0]" {} {} \
-		[quantity $difference $unit]]
+   foreach bar $levels {xcircuit::scope remove $handle [lindex $bar 1]}
+   if {$differences != {}} {
+      lappend table {-1 Level 1 2 1-2} {*}$differences
    }
    showrows $handle $values $table
 }
@@ -817,7 +893,7 @@ proc xcircuit::scopes::showrows {handle values table} {
 	 }
 	 set inst [newpart $handle SCOPEROW [list $x $y] $color]
       }
-      foreach key {name a b difference} {show $handle $inst $key [set $key]}
+      foreach key {name a b difference} {show $handle $inst _$key [set $key]}
    }
 }
 
@@ -869,8 +945,9 @@ proc xcircuit::scaletext {scale unit} {
 }
 
 #----------------------------------------------------------------------
-# Add traces.  Each one gets its own place, from the top to the bottom, with
-# room for 5V.  The colors are readable on a light background.
+# Add traces.  Each one gets its own place, from the top to the bottom.  When
+# these are used up, there are places between them.  The colors are readable on
+# a light background.
 #----------------------------------------------------------------------
 
 proc xcircuit::addtraces {nets {scope {}} {y {}}} {
@@ -879,7 +956,8 @@ proc xcircuit::addtraces {nets {scope {}} {y {}}} {
 
    set list [xcircuit::scope list]
    if {$scope == {}} {set scope [scopes::find]}
-   set height [expr {7 * $division}]
+   set height [expr {14 * $division}]
+   set bottom 0
    set number 0
    foreach one $list {
       if {[lindex $one 0] != $scope} continue
@@ -889,16 +967,19 @@ proc xcircuit::addtraces {nets {scope {}} {y {}}} {
       }
    }
    if {[xcircuit::select] > 0} {xcircuit::deselect}
+   set places [expr {max(1, ($height - $bottom) / 144)}]
    set colors {#0000d0 #c00000 #007a00 #b05a00 #8000a0 #006a80}
    foreach net $nets {
       if {$y == {}} {
-	 set place [expr {$height - 72 * ($number % 6 + 1) - 12 * ($number / 6)}]
+	 set turn [expr {$number / $places}]
+	 set place [expr {$height - 72 - 144 * ($number % $places) -
+			72 * ($turn % 2) - 12 * ($turn / 2)}]
       } else {
 	 set place $y
 	 incr y -72
       }
       set color [xcircuit::color add [lindex $colors [expr {$number % 6}]]]
-      set part [xcircuit::scope add $scope SCOPETRACE [list 0 $place] $color]
+      set part [scopes::newpart $scope SCOPETRACE [list 0 $place] $color]
       xcircuit::scope set $scope $part net [list [list Text $net]]
       incr number
    }

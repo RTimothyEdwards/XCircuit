@@ -1272,7 +1272,11 @@ proc xcircuit::make_parameter_listbox {} {
 
       grid .parameter.create -row 4 -column 1 -sticky ns
       grid .parameter.delete -row 4 -column 0 -sticky ns
-      grid .parameter.dismiss -row 5 -column 0 -columnspan 2 -sticky ns
+      checkbutton .parameter.hidden -text "Show hidden" \
+		-variable XCOps(showhidden) -onvalue true -offvalue false \
+		-command {xcircuit::updateparams force}
+      grid .parameter.hidden -row 5 -column 0 -sticky ns
+      grid .parameter.dismiss -row 5 -column 1 -sticky ns
 
       grid rowconfigure .parameter 2 -weight 1
       grid columnconfigure .parameter 0 -weight 1
@@ -1517,6 +1521,13 @@ proc xcircuit::renewparam {key y args} {
 
 proc xcircuit::changeparamvalue {key current args} {
 
+  # If this is not a parameter of what is selected now, then show those
+
+  if {[catch {xcircuit::parameter type $key -forward}]} {
+     xcircuit::updateparams force
+     return
+  }
+
   .parameter.valedit.entry delete 0 end
   raise .parameter.vallist
   if {[xcircuit::parameter type $key -forward] == "expression"} {
@@ -1579,6 +1590,10 @@ proc xcircuit::applyparamvalue {key args} {
 }
 
 #----------------------------------------------------------------------
+# Show the parameters of the selected instance, or else of the page.  Those
+# with a name that starts with "_" are hidden.  This is for parameters that
+# are not meant to be edited, such as text that is made by an expression.
+#----------------------------------------------------------------------
 
 proc xcircuit::updateparams { {mode {substring numeric expression}} } {
 
@@ -1588,10 +1603,18 @@ proc xcircuit::updateparams { {mode {substring numeric expression}} } {
    # (e.g., any "page" command in a parameter will do this!)
 
    if {$mode != "force"} {
-      if {[info level] > 1} {return}
+      if {[info level] > 1} {
+	 after cancel xcircuit::checkparams
+	 after idle xcircuit::checkparams
+	 return
+      }
    } else {
       set mode {substring numeric expression}
    }
+
+   variable shownparams
+
+   set shownparams [xcircuit::select get]
 
    # Keep the scroll position, unless other parameters will be shown
 
@@ -1641,6 +1664,7 @@ proc xcircuit::updateparams { {mode {substring numeric expression}} } {
    foreach i $dlist {
       set p_name [lindex $i 0]
       set p_val [lindex $i 1]
+      if {[string match _* $p_name] && !$::XCOps(showhidden)} continue
       .parameter.delete.deleteparam add command -label $p_name -command \
 	 "xcircuit::parameter delete $p_name -forward"
       .parameter.keylist insert end $p_name
@@ -1660,6 +1684,20 @@ proc xcircuit::updateparams { {mode {substring numeric expression}} } {
       .parameter.keylist yview moveto $position
       .parameter.vallist yview moveto $position
    }
+}
+
+#----------------------------------------------------------------------
+# If the selection was changed by a Tcl procedure, then the parameter window
+# must show the new one.  Do nothing if it is the same, because a value may
+# just be edited.
+#----------------------------------------------------------------------
+
+proc xcircuit::checkparams {} {
+   variable shownparams
+
+   if {[catch {wm state .parameter} state] || $state == "withdrawn"} return
+   if {[xcircuit::select get] != $shownparams} {xcircuit::updateparams force}
+   after cancel xcircuit::checkparams
 }
 
 #----------------------------------------------------------------------
@@ -2403,15 +2441,44 @@ proc xcircuit::button1action {button cursor action {value {}}} {
 #----------------------------------------------------------------------
 
 proc xcircuit::action {inst {x 0} {y 0}} {
+   variable editpath
+
+   # What is selected inside of an object is only known by its path
+
    set selected [xcircuit::select get]
+   if {[info exists editpath] &&
+		[lindex [split $editpath /] end] == $selected} {
+      set selected $editpath
+   }
    if {$selected != {}} {xcircuit::deselect}
    if {[catch {xcircuit::getparam $inst action} command]} {
-      xcircuit::element $inst select
-      xcircuit::prompteditparams
+      xcircuit::editparams $inst
       return
    }
    regsub {^passthru\s} $command {} command
-   uplevel #0 [string map [list %h $inst %x $x %y $y] $command]
+   set code [catch {
+      uplevel #0 [string map [list %h $inst %x $x %y $y] $command]
+   } result options]
+
+   # The parameter window still shows what was selected before, so that its
+   # values can be changed between actions
+
+   if {$selected != {} && [xcircuit::select] == 0 &&
+		[xcircuit::eventmode] == "normal"} {
+      catch {xcircuit::element $selected select}
+   }
+   return -options $options $result
+}
+
+# Show the parameters of an instance, which can be inside of another one
+
+proc xcircuit::editparams {inst} {
+   variable editpath
+
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   xcircuit::element $inst select
+   set editpath $inst
+   xcircuit::prompteditparams
 }
 
 #----------------------------------------------------------------------
@@ -2655,6 +2722,7 @@ set XCOps(spiceend)  true
 set XCOps(simwindow) true
 set XCOps(forcenets) true
 set XCOps(hold)      true
+set XCOps(showhidden) false
 
 set XCOps(focus)     .xcircuit
 

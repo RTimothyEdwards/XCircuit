@@ -765,12 +765,12 @@ endgate
 } def
 
 /MMETER {
-<</value (-) (xcircuit::simmeter {-32 -32}) pop
+<</@_value (-) (xcircuit::simmeter {-32 -32}) pop
 /@decimal_digits (3) /@meter_function (Voltage) (lindex {Voltage Current} 0) pop >> begingate
 1 1.00 -24 -24 -8 -8 2 polygon
 0 1.00 -8 -8 -8 8 8 8 8 -8 4 polygon
 0.75 225 -32 -32 arrowhead
-mark value {/Helvetica cf} ctmk 16 0 0.75 16 0 label
+mark @_value {/Helvetica cf} ctmk 16 0 0.75 16 0 label
 1.000 0.000 0.000 scb
 (1) {/Times-Roman cf} 2 7 0 1.00 -32 -32 pinlabel
 0.180 0.545 0.341 scb
@@ -781,13 +781,13 @@ endgate
 } def
 
 /ISCOPE {
-<</value (-) (xcircuit::simmeter {-32 -32}) pop
+<</@_value (-) (xcircuit::simmeter {-32 -32}) pop
 /@decimal_digits (3) >> begingate
 1 1.00 8 8 32 32 48 32 3 polygon
 1 1.00 -24 -24 -8 -8 2 polygon
 0 1.00 -8 -8 -8 8 8 8 8 -8 4 polygon
 0.75 225 -32 -32 arrowhead
-mark value {/Helvetica cf} ctmk 16 0 0.75 16 -8 label
+mark @_value {/Helvetica cf} ctmk 16 0 0.75 16 -8 label
 1.000 0.000 0.000 scb
 (1) {/Times-Roman cf} 2 7 0 1.00 -32 -32 pinlabel
 (2) {/Times-Roman cf} 2 4 0 1.00 48 32 pinlabel

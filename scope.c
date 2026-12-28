@@ -576,12 +576,41 @@ static genericptr **begin_change(objectptr scope)
    return saved;
 }
 
+/* Compute the bounding boxes of a scope, its instances, and the pages	*/
+/* on which they are.							*/
+
+static void scope_bounds(objectptr scope)
+{
+   objinstptr inst, page;
+   liblistptr spec;
+   genericptr *pgen;
+   Boolean found;
+   int i;
+
+   for (i = 0; i < xobjs.numlibs; i++)
+      for (spec = xobjs.userlibs[i].instlist; spec != NULL; spec = spec->next)
+	 if (spec->thisinst->thisobject == scope)
+	    calcbboxvalues(spec->thisinst, NULL);
+
+   for (i = 0; i < xobjs.pages; i++) {
+      page = xobjs.pagelist[i]->pageinst;
+      if (page == NULL) continue;
+      found = FALSE;
+      for (pgen = page->thisobject->plist; pgen < page->thisobject->plist +
+		page->thisobject->parts; pgen++) {
+	 if (!IS_OBJINST(*pgen)) continue;
+	 inst = TOOBJINST(pgen);
+	 if (inst->thisobject != scope) continue;
+	 calcbboxvalues(inst, NULL);
+	 found = TRUE;
+      }
+      if (found) calcbbox(page);
+   }
+}
+
 static void end_change(objectptr scope, genericptr **saved)
 {
    XCWindowData *win;
-   objinstptr inst;
-   liblistptr spec;
-   genericptr *pgen;
    int i, j, number, windows = 0;
 
    for (win = xobjs.windowlist; win != NULL; win = win->next, windows++) {
@@ -603,22 +632,7 @@ static void end_change(objectptr scope, genericptr **saved)
    }
    free(saved);
 
-   /* The bounding boxes of the object and its instances */
-
-   for (i = 0; i < xobjs.numlibs; i++)
-      for (spec = xobjs.userlibs[i].instlist; spec != NULL; spec = spec->next)
-	 if (spec->thisinst->thisobject == scope)
-	    calcbboxvalues(spec->thisinst, NULL);
-   for (i = 0; i < xobjs.pages; i++) {
-      if (xobjs.pagelist[i]->pageinst == NULL) continue;
-      for (pgen = xobjs.pagelist[i]->pageinst->thisobject->plist;
-		pgen < xobjs.pagelist[i]->pageinst->thisobject->plist +
-		xobjs.pagelist[i]->pageinst->thisobject->parts; pgen++) {
-	 if (!IS_OBJINST(*pgen)) continue;
-	 inst = TOOBJINST(pgen);
-	 if (inst->thisobject == scope) calcbboxvalues(inst, NULL);
-      }
-   }
+   scope_bounds(scope);
    incr_changes(scope);
    for (win = xobjs.windowlist; win != NULL; win = win->next)
       win->redraw_needed = True;
@@ -943,6 +957,7 @@ static void drag_part(ClientData clientData)
 			frame.lowerleft.x + (int)frame.width);
 	 }
    }
+   if (end) scope_bounds(dragged.scope);
    scope_changed(dragged.scope, end);
    if (Tcl_Eval(xcinterp, (end) ? "xcircuit::scopes::dragged 1" :
 		"xcircuit::scopes::dragged 0") != TCL_OK)
@@ -1045,6 +1060,7 @@ static int set_part(Tcl_Interp *interp, objectptr scope, objinstptr inst,
 	char *key, Tcl_Obj *value, Boolean save)
 {
    oparamptr ops;
+   BBox before;
    int result;
 
    ops = match_param(inst->thisobject, key);
@@ -1054,11 +1070,13 @@ static int set_part(Tcl_Interp *interp, objectptr scope, objinstptr inst,
 		NULL);
       return TCL_ERROR;
    }
+   before = inst->bbox;
    copyparams(inst, inst);
    ops = match_instance_param(inst, key);
    result = SetParameterValue(interp, ops, value);
    resolveparams(inst);
    calcbboxinst(inst);
+   if (memcmp(&before, &inst->bbox, sizeof(BBox))) scope_bounds(scope);
    scope_changed(scope, save);
    return result;
 }
@@ -1197,6 +1215,7 @@ int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
 	    return TCL_ERROR;
 	 part->position = position;
 	 if (objc == 6) part->color = color;
+	 scope_bounds(scope);
 	 scope_changed(scope, TRUE);
 	 break;
    }
