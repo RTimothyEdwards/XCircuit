@@ -1484,6 +1484,13 @@ void trackwire(xcWidget w, caddr_t clientdata, caddr_t calldata)
 #endif
    UNUSED(clientdata); UNUSED(calldata);
 
+   /* The wire may be gone, for example after a "push" command, or it is	*/
+   /* in another window.						*/
+
+   if (eventmode != WIRE_MODE || areawin->selects == 0 ||
+	*areawin->selectlist >= topobject->parts ||
+	!IS_POLYGON(*(EDITPART))) return;
+
    newwire = TOPOLY(EDITPART);
 
    if (areawin->attachto >= 0) {
