@@ -18,7 +18,6 @@
 % Depend GINST1 arrowhead
 % Depend SW2 arrowhead
 % Depend SW4 arrowhead
-% Depend PULSE SWITCH
 
 % XCircuitLib library objects
 /source {
@@ -1087,9 +1086,11 @@ endgate
 } def
 
 /LED {
-begingate
+<</p_color {0.000 0.000 0.000 }
+(xcircuit::light [xcircuit::simlogic {-16 0}])
+pop >> begingate
 0 1.00 -16 -16 -16 16 16 16 16 -16 4 polygon
-1.000 0.000 0.000 scb
+p_color scb
 241 1.00 0 0 12 0.00 360.00 xcarc
 sce
 1 1.00 0 0 12 0.00 360.00 xcarc
@@ -1108,13 +1109,22 @@ endgate
 } def
 
 /CLOCK {
-<< /@timing_mode (Count) /@rate_2 (1) /@rate_3 (1) /@cycle_lag (1)
+<</p_color {0.000 0.000 0.000 }
+(xcircuit::light [xcircuit::simlogic {64 16}])
+pop
+/p_color1 {0.000 0.000 0.000 }
+(xcircuit::light [xcircuit::simlogic {64 -16}])
+pop
+/@timing_mode (Count) /@rate_2 (1) /@rate_3 (1) /@cycle_lag (1)
 /@clock_phases (Two) >> begingate
 0 1.00 -40 -40 -40 40 40 40 40 -40 4 polygon
 1 1.00 40 16 64 16 2 polygon
 1 1.00 40 -16 64 -16 2 polygon
+p_color1 scb
+241 1.00 16 -16 12 0.00 360.00 xcarc
+sce
 1 1.00 16 -16 12 0.00 360.00 xcarc
-1.000 0.000 0.000 scb
+p_color scb
 241 1.00 16 16 12 0.00 360.00 xcarc
 sce
 1 1.00 16 16 12 0.00 360.00 xcarc
@@ -1130,22 +1140,31 @@ endgate
 } def
 
 /SWITCH {
-begingate
+<</p_color {0.000 0.000 0.000 }
+(xcircuit::light @state)
+pop /@state (0) /@action (xcircuit::toggle %h) >> begingate
 1 1.00 16 16 -16 16 -16 -16 16 -16 32 0 16 16 6 polygon
-1.000 0.000 0.000 scb
+p_color scb
 241 1.00 0 0 12 0.00 360.00 xcarc
 sce
 1 1.00 0 0 12 0.00 360.00 xcarc
 1.000 0.000 0.000 scb
 (1) {/Times-Roman cf} 2 4 0 1.00 32 0 pinlabel
 0.180 0.545 0.341 scb
-(chipmunk:SWITCH 1=%p1) {/Times-Roman cf} 2 4 0 1.00 -244 -118 infolabel
+mark @state (state=) {CR} (chipmunk:SWITCH 1=%p1) {/Times-Roman cf} ctmk 12 0 1.00
+-244 -102 infolabel
 endgate
 } def
 
 /PULSE {
-begingate
-1.00 0 8 0 SWITCH
+<</p_color {0.000 0.000 0.000 }
+(xcircuit::light [xcircuit::simlogic {48 0}])
+pop /@action (xcircuit::chiptouch %h) >> begingate
+1 1.00 24 16 -8 16 -8 -16 24 -16 40 0 24 16 6 polygon
+p_color scb
+241 1.00 8 0 12 0.00 360.00 xcarc
+sce
+1 1.00 8 0 12 0.00 360.00 xcarc
 1 1.00 16 16 32 16 48 0 32 -16 16 -16 5 polygon
 1.000 0.000 0.000 scb
 (1) {/Times-Roman cf} 2 4 0 1.00 48 0 pinlabel

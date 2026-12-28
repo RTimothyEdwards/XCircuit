@@ -27,7 +27,8 @@
 # window.  The name of an attribute is the text that chipmunk shows, without
 # anything in parentheses, in upper or lower case.  A number at its beginning
 # is the number of the attribute, for gates that have a text twice.  "M" is
-# the number of equal gates in parallel.
+# the number of equal gates in parallel, and "state" the position of a
+# switch, 0 or 1.
 #
 # Values are written as in SPICE (10k, 2Meg, 0.3p).  "default" is the value
 # that chipmunk gives to a new gate, for example from "models.cnf", and "-"
@@ -545,7 +546,7 @@ proc xcircuit::chip::setinitial {inst} {
    variable initial
 
    if {![info exists initial($inst)]} return
-   foreach {number value} $initial($inst) {
+   foreach {number value} [dict remove $initial($inst) state] {
       foreach gate $gates($inst) {
 	 catch {chipmunk::gate set $gate $number $value}
       }
@@ -560,12 +561,21 @@ proc xcircuit::chip::setinitial {inst} {
 #----------------------------------------------------------------------
 
 proc xcircuit::chip::setattributes {inst kind attributes} {
+   variable gates
    variable set
    variable problems
 
    set again {}
    foreach {name text} $attributes {
       if {$name == "M"} continue
+      if {$name == "state"} {
+	 if {[catch {
+	    foreach gate $gates($inst) {chipmunk::gate state $gate $text}
+	 } result]} {
+	    append problems "$kind:  $result  "
+	 }
+	 continue
+      }
       if {[catch {attrnumber $kind $name} number]} {
 	 append problems "$number  "
 	 continue
@@ -798,6 +808,9 @@ proc xcircuit::chipvalues {file} {
 	 incr number
 	 lappend list $number [chipmunk::gate get $gate $number]
       }
+      if {![catch {chipmunk::gate state $gate} state]} {
+	 lappend list state $state
+      }
       set initial($places($place)) $list
    }
    chipmunk::clear
@@ -838,6 +851,12 @@ proc xcircuit::chip::setparameters {inst} {
    }
    foreach {name text} $attributes {
       if {$name == "M"} continue
+      if {$name == "state"} {
+	 if {![same $text [dict get $initial($inst) state]]} {
+	    setparameter $inst state [dict get $initial($inst) state]
+	 }
+	 continue
+      }
       set number [attrnumber $kind $name]
       set new [dict get $initial($inst) $number]
       if {$text == "default"} {
@@ -955,4 +974,34 @@ proc xcircuit::simmeter {{position {0 0}}} {
    if {!$running} {return [simnet $position]}
    if {[catch chip::meter value]} {return -code error {}}
    return $value
+}
+
+#----------------------------------------------------------------------
+# The digital value (0, 1 or x) of the net at a position, for symbols which
+# show it, such as an LED
+#----------------------------------------------------------------------
+
+proc xcircuit::simlogic {{position {0 0}}} {
+   variable chip::running
+
+   if {!$running || [catch {chip::netvoltage $position} value]} {
+      return -code error {}
+   }
+   return $value
+}
+
+#----------------------------------------------------------------------
+# Action:  Do what chipmunk does when its gate is touched, such as a PULSE.
+# The instance is in the drawing in the window, which may be a subcircuit.
+#----------------------------------------------------------------------
+
+proc xcircuit::chiptouch {inst} {
+   variable chip::running
+   variable chip::gates
+
+   if {!$running} return
+   set path [xcircuit::netlist get -handles -quiet]
+   set name [join [concat $path $inst] /]
+   if {![info exists gates($name)]} return
+   foreach gate $gates($name) {chipmunk::gate touch $gate}
 }
