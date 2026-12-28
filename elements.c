@@ -738,7 +738,8 @@ Boolean labeltext(int keypressed, char *clientdata)
    	 text_mode_draw(xcDRAW_FINAL, curlabel);
 	 eventmode = NORMAL_MODE;
 	 incr_changes(topobject);
-	 if (curlabel->pin != False) invalidate_netlist(topobject);
+	 if (curlabel->pin != False || hasparameter(curlabel))
+	    invalidate_netlist(topobject);
       }
 
       setdefaultfontmarks();

@@ -3222,6 +3222,8 @@ int xctcl_param(ClientData clientData, Tcl_Interp *interp,
       else if (!strncmp(dash_opt + 1, "ind", 3)) {
 	 indirection = TRUE;
       }
+      else if (objc == nidx + 3)
+	 break;			/* This is a value, such as "-1" */
 
       objc--;
       if (objc == 0) {
@@ -3555,6 +3557,10 @@ next_param:
 		  if (SELECTTYPE(areawin->selectlist + j) == OBJINST)
 		     break;
 	    }
+
+	    /* Info labels may use the parameter */
+	    invalidate_netlist(topobject);
+	    incr_changes(topobject);
 
 	    /* Redraw everything (this could be finessed. . .) */
 	    areawin->redraw_needed = True;
