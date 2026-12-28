@@ -1445,7 +1445,7 @@ void importfromlibrary(short mode, char *libname, char *objname)
 	 while (isspace(*tptr)) tptr++;
 	 if (!strncmp(tptr, "Version:", 8)) {
 	    tptr += 9;
-	    sscanf(tptr, "%20s", version);
+	    sscanf(tptr, "%19s", version);
 	    ridnewline(version);
 	 }
 	 else if (!strncmp(tptr, "Library", 7)) {
@@ -2339,7 +2339,7 @@ Boolean loadfile(short mode, int libnum)
 	 if (strstr(pdchar, "PS-Adobe") != NULL)
 	    temppmode = (strstr(temp, "EPSF") != NULL) ? 0 : 1;
          else if (!strcmp(pdchar, "Version:"))
-	    sscanf(temp, "%*c%*s %20s", version);
+	    sscanf(temp, "%*c%*s %19s", version);
 	 else if (!strcmp(pdchar, "BusCharacter:")) {
 	    char buschar;
 	    if (sscanf(temp, "%*c%*s %c", &buschar) == 1)

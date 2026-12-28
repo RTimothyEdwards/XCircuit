@@ -576,8 +576,8 @@ proc xcircuit::setlinksmenu {} {
       }
       foreach f [lsort -uniq $fnames] {
          $m add radio -label $f -variable XCOps(links) \
-		-command ".output.textent.butl configure -text $f ; \
-		xcircuit::page filename $f"
+		-command "[list .output.textent.butl configure -text $f] ; \
+		[list xcircuit::page filename $f]"
       }
    }
    .output.textent.butl configure -text "(change)"

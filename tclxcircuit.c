@@ -7547,6 +7547,21 @@ Boolean loadspicefile(char *filename)
 }
 
 /*----------------------------------------------------------------------*/
+/* Are these the names of the same document?  A page which has not been	*/
+/* saved may have a name without the extension ".ps".			*/
+/*----------------------------------------------------------------------*/
+
+static Boolean same_document(char *name1, char *name2)
+{
+   size_t len1 = strlen(name1), len2 = strlen(name2);
+
+   if (len1 > 3 && !strcmp(name1 + len1 - 3, ".ps")) len1 -= 3;
+   if (len2 > 3 && !strcmp(name2 + len2 - 3, ".ps")) len2 -= 3;
+   return (len1 > 0 && len1 == len2 && !strncmp(name1, name2, len1)) ?
+		TRUE : FALSE;
+}
+
+/*----------------------------------------------------------------------*/
 
 int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 	int objc, Tcl_Obj *const objv[])
@@ -8317,6 +8332,7 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 	       lpage = xobjs.pagelist[cpage];
 	       if ((lpage->pageinst != NULL) && (cpage != pageno)) {
 	          if (lpage->filename && (!filecmp(lpage->filename,
+				curpage->filename) || same_document(lpage->filename,
 				curpage->filename))) {
 	             free(curpage->filename);
 	             curpage->filename = strdup(lpage->filename);
