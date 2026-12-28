@@ -28,6 +28,10 @@
 /*----------------------------------------------------------------------*/
 #include "prototypes.h"
 
+#ifdef TCL_WRAPPER
+extern Tcl_Interp *xcinterp;
+#endif
+
 /*------------------------------------------------------------------------*/
 /* Useful (local) defines						  */
 /*------------------------------------------------------------------------*/
@@ -101,6 +105,10 @@ void loadlgf(int mode)
 {
    FILE *ps;
    char inname[STRSIZE + 8], temp[500], *pdchar;
+#ifdef TCL_WRAPPER
+   char lgfname[STRSIZE + 8];
+   Tcl_Obj *cmd[2];
+#endif
    char **signals = NULL;
    short *signets = NULL;
    objectptr libobj;
@@ -122,6 +130,10 @@ void loadlgf(int mode)
          }
       }
    }
+
+#ifdef TCL_WRAPPER
+   strcpy(lgfname, inname);
+#endif
 
    /* for PostScript file, remove ".lgf" or ".lfo" (to be replaced with ".ps") */
 
@@ -559,6 +571,25 @@ void loadlgf(int mode)
    for (i = 0; i < sigs; i++) free(signals[i]);
    free(signals);
    free(signets);
+
+#ifdef TCL_WRAPPER
+
+   /* The attributes of the gates have the form that chipmunk uses for	*/
+   /* them, so chipmunk reads them, if it is installed.			*/
+
+   cmd[0] = Tcl_NewStringObj("xcircuit::chipvalues", -1);
+   cmd[1] = Tcl_NewStringObj(lgfname, -1);
+   Tcl_IncrRefCount(cmd[0]);
+   Tcl_IncrRefCount(cmd[1]);
+   if (Tcl_EvalObjv(xcinterp, 2, cmd, 0) != TCL_OK) {
+      /* Wprintf() also uses the interpreter */
+      snprintf(temp, 500, "%s", Tcl_GetStringResult(xcinterp));
+      Wprintf("Values are not loaded:  %s", temp);
+   }
+   Tcl_ResetResult(xcinterp);
+   Tcl_DecrRefCount(cmd[0]);
+   Tcl_DecrRefCount(cmd[1]);
+#endif
 }
 
 #endif

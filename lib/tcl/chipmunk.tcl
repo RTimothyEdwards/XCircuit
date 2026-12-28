@@ -5,8 +5,9 @@
 # "diglog"), which are in the Tcl package Tclchipmunk.  The simulation
 # runs all the time, and the schematic can be edited meanwhile.
 #
-#   xcircuit::chipload <file>	Load a .lgf file, with the values of the
-#				gates
+#   xcircuit::chipload <file>	Load a .lgf file.  This is the same as
+#				"page load", with an error if the values of
+#				the gates can not be loaded.
 #   xcircuit::chipstart		Simulate the schematic on this page
 #   xcircuit::chipstop		Stop the simulation
 #   xcircuit::chipset <handle> ?<attribute> <value> ...?
@@ -740,7 +741,6 @@ proc xcircuit::promptchipload {} {
    set file [tk_getOpenFile -title "Load a chipmunk schematic" \
 		-filetypes {{{chipmunk schematics} {.lgf .lfo}} {{All files} *}}]
    if {$file == {}} return
-   set ::XCOps(chipmunk) false
    if {[catch {chipload $file} result]} {chip::message $result}
 }
 
@@ -750,13 +750,23 @@ proc xcircuit::promptchipload {} {
 #----------------------------------------------------------------------
 
 proc xcircuit::chipload {file} {
+   chip::init
+   xcircuit::page load $file
+   return
+}
+
+# Get the values of the gates, after xcircuit has read the drawing.  This is
+# called for each .lgf file.  It uses the simulator, which has only one
+# circuit, so a simulation stops.
+
+proc xcircuit::chipvalues {file} {
    variable chip::initial
    variable chip::found
 
    chip::init
+   set ::XCOps(chipmunk) false
    chipstop
    chipmunk::clear
-   xcircuit::page load $file
    array set places {}
 
    # A question about an element also selects it, and the parts are those
