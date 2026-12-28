@@ -2293,6 +2293,15 @@ void wire_op(int op, int x, int y)
 
    snap(x, y, &userpt);
 
+   /* The wire may be gone.  See trackwire(). */
+
+   if (areawin->selects == 0 || *areawin->selectlist >= topobject->parts ||
+	!IS_POLYGON(*(EDITPART))) {
+      xcRemoveEventHandler(areawin->area, PointerMotionMask, False,
+		(xcEventHandler)trackwire, NULL);
+      eventmode = NORMAL_MODE;
+      return;
+   }
    newwire = TOPOLY(EDITPART);
 
    if (areawin->attachto >= 0) {
@@ -2311,11 +2320,16 @@ void wire_op(int op, int x, int y)
 
    /* cancel wire operation completely */
    if (op == XCF_Cancel) {
+      genericptr *pgen;
+
+      /* Other parts may have been added since the wire was started */
+      topobject->parts--;
+      for (pgen = EDITPART; pgen < topobject->plist + topobject->parts; pgen++)
+	 *pgen = *(pgen + 1);
       free(newwire->points);
       free(newwire);
       newwire = NULL;
       eventmode = NORMAL_MODE;
-      topobject->parts--;
    }
 
    /* back up one point; prevent length zero wires */
