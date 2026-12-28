@@ -422,6 +422,34 @@ static int find_levels(Boolean up, objectptr **schem, CalllistPtr **calls)
     return level;
 }
 
+#ifdef TCL_WRAPPER
+
+/*----------------------------------------------------------------------*/
+/* Get the handles of the instances from the top of the circuit down to	*/
+/* the current drawing.  For an expression parameter which is evaluated	*/
+/* while drawing a symbol, the last one is the instance of the symbol.	*/
+/* Returns NULL if the drawing is not part of a circuit.		*/
+/*----------------------------------------------------------------------*/
+
+Tcl_Obj *level_handles(Boolean up)
+{
+    objectptr *schem;
+    CalllistPtr *calls;
+    Tcl_Obj *result;
+    int i, levels = find_levels(up, &schem, &calls);
+
+    if (levels < 0) return NULL;
+    result = Tcl_NewListObj(0, NULL);
+    for (i = 0; i < levels; i++)
+	Tcl_ListObjAppendElement(xcinterp, result,
+			Tcl_NewHandleObj(calls[i]->callinst));
+    free(schem);
+    free(calls);
+    return result;
+}
+
+#endif /* TCL_WRAPPER */
+
 /*----------------------------------------------------------------------*/
 /* Get the name of a device as it is in a SPICE netlist.  Returns an	*/
 /* allocated string.							*/
@@ -5901,6 +5929,30 @@ void tclhierarchy(objectptr cschem, objinstptr cinst, CalllistPtr cfrom, Tcl_Obj
             }
 	    Tcl_ListObjAppendElement(xcinterp, tclnewcall,
 			Tcl_NewStringObj("ports", 5));
+	    Tcl_ListObjAppendElement(xcinterp, tclnewcall, tclports);
+
+	    /* Positions of the pins, which show if a pin touches another. */
+	    /* Key:value pair (port number: {x y})			    */
+
+            tclports = Tcl_NewListObj(0, NULL);
+	    for (ports = calls->callobj->ports; ports != NULL;
+			ports = ports->next) {
+	       XPoint pinpos;
+	       Tcl_Obj *tclpos;
+
+	       if (!PortToPosition(calls->callinst, ports->portid, &pinpos))
+		  continue;
+	       tclpos = Tcl_NewListObj(0, NULL);
+	       Tcl_ListObjAppendElement(xcinterp, tclpos,
+			Tcl_NewIntObj((int)pinpos.x));
+	       Tcl_ListObjAppendElement(xcinterp, tclpos,
+			Tcl_NewIntObj((int)pinpos.y));
+	       Tcl_ListObjAppendElement(xcinterp, tclports,
+			Tcl_NewIntObj(ports->portid));
+	       Tcl_ListObjAppendElement(xcinterp, tclports, tclpos);
+	    }
+	    Tcl_ListObjAppendElement(xcinterp, tclnewcall,
+			Tcl_NewStringObj("positions", 9));
 	    Tcl_ListObjAppendElement(xcinterp, tclnewcall, tclports);
          }
 	 Tcl_ListObjAppendElement(xcinterp, tclcalls, tclnewcall);

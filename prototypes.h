@@ -669,6 +669,7 @@ extern void addnewfont(xcWidget, caddr_t, caddr_t);
 
 #ifdef TCL_WRAPPER
 extern Tcl_Obj *tclglobals(objinstptr);
+extern Tcl_Obj *level_handles(Boolean);
 extern Tcl_Obj *tcltoplevel(objinstptr);
 void ratsnest(objinstptr);
 #endif

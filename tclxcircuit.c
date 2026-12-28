@@ -1500,7 +1500,8 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	 if (idx == GlowIdx) {objc--; break;}
       }
       else if ((idx == GetIdx) && (!strncmp(option + 1, "spice", 5) ||
-		!strncmp(option + 1, "path", 4)))
+		!strncmp(option + 1, "path", 4) ||
+		!strncmp(option + 1, "handles", 7)))
 	 no_update = TRUE;
    }
 
@@ -1669,7 +1670,7 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 
       case GetIdx: {	/* return hierarchical name of selected network */
 	 int stype, netid, lbus;
-	 Boolean uplevel, hier, canon, spice, getpath;
+	 Boolean uplevel, hier, canon, spice, getpath, gethandles;
 	 char *prefix = NULL;
 	 Matrix locctm;
 	 short *newselect;
@@ -1690,6 +1691,7 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	 quiet = FALSE;
 	 spice = FALSE;
 	 getpath = FALSE;
+	 gethandles = FALSE;
 	 while (option[0] == '-') {
 	    if (!strncmp(option + 1, "up", 2)) {
 	       uplevel = TRUE;
@@ -1709,11 +1711,20 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	    else if (!strncmp(option + 1, "path", 4)) {
 	       getpath = TRUE;
 	    }
+	    else if (!strncmp(option + 1, "handles", 7)) {
+	       gethandles = TRUE;
+	    }
 	    else if (sscanf(option, "%hd", &refpoint.x) == 1) {
 	       break;	/* This is probably a negative point position! */
 	    }
 	    objc--;
 	    option = Tcl_GetString(objv[objc - 1]);
+	 }
+
+	 if (gethandles) {
+	    tlist = level_handles(uplevel);
+	    if (tlist != NULL) Tcl_SetObjResult(interp, tlist);
+	    return TCL_OK;
 	 }
 
 	 if (getpath) {
@@ -1771,7 +1782,7 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
          if ((objc != 2) && (objc != 3)) {
 	    Tcl_WrongNumArgs(interp, 1, objv,
 			"get [selected|here|<name>] [-up][-hier][-canon][-spice]"
-			"[-path][-quiet]");
+			"[-path][-handles][-quiet]");
 	    return TCL_ERROR;
 	 }
 	 if ((objc == 3) && !strcmp(Tcl_GetString(objv[2]), "here")) {
