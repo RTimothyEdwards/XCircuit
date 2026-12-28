@@ -9493,6 +9493,8 @@ Tcl_Obj *evaluate_raw(objectptr thisobj, oparamptr ops, objinstptr pinst,
 	    pnext = pkey;
 	 }
       }
+      else
+	 pnext = pptr;		/* "@" without a name */
    }
 
    /* Evaluate the expression in TCL */
