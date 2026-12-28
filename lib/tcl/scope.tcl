@@ -920,12 +920,17 @@ proc xcircuit::scopes::quantity {value unit} {
 }
 
 #----------------------------------------------------------------------
-# Action of the trigger
+# Action of the trigger.  A click on the text below the button shows the
+# parameters, such as the mode.
 #----------------------------------------------------------------------
 
-proc xcircuit::scopetrigger {inst} {
+proc xcircuit::scopetrigger {inst {x 0} {y 0}} {
    variable chip::running
 
+   if {$y < -22} {
+      editparams $inst
+      return
+   }
    xcircuit::toggle $inst
    if {$running || [xcircuit::getparam $inst state] != 1} return
    if {[xcircuit::scope circuit]} {
