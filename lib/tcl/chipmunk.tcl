@@ -727,7 +727,7 @@ proc xcircuit::chip::loop {} {
 # Find the simulator.  It is normally installed next to xcircuit, or in one of
 # the usual places.  For any other one, set the environment variable TCLLIBPATH.
 
-proc xcircuit::chip::init {} {
+proc xcircuit::chip::addpath {} {
    set dirs {/usr/local/lib /usr/lib64 /usr/lib}
    if {[info exists ::env(XCIRCUIT_LIB_DIR)]} {
       set dirs [linsert $dirs 0 [file dirname $::env(XCIRCUIT_LIB_DIR)]]
@@ -735,7 +735,21 @@ proc xcircuit::chip::init {} {
    foreach dir $dirs {
       if {[lsearch -exact $::auto_path $dir] < 0} {lappend ::auto_path $dir}
    }
+}
+
+proc xcircuit::chip::init {} {
+   addpath
    package require Tclchipmunk
+}
+
+# Is it installed?  This does not load it.
+
+proc xcircuit::chip::installed {} {
+   addpath
+   if {[package versions Tclchipmunk] == {}} {
+      catch {eval [package unknown] Tclchipmunk}
+   }
+   return [expr {[package versions Tclchipmunk] != {}}]
 }
 
 proc xcircuit::chipstart {} {
@@ -797,13 +811,6 @@ proc xcircuit::chiptoggle {} {
       chipstop
       chip::message $result
    }
-}
-
-proc xcircuit::promptchipload {} {
-   set file [tk_getOpenFile -title "Load a chipmunk schematic" \
-		-filetypes {{{chipmunk schematics} {.lgf .lfo}} {{All files} *}}]
-   if {$file == {}} return
-   if {[catch {chipload $file} result]} {chip::message $result}
 }
 
 #----------------------------------------------------------------------

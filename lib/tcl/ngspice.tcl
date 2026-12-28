@@ -39,6 +39,27 @@ namespace eval xcircuit::sim {
 }
 
 #----------------------------------------------------------------------
+# The simulators that are installed:  a list with "ngspice" and "chipmunk",
+# or one or none of them.  This is looked up once.
+#----------------------------------------------------------------------
+
+proc xcircuit::simulators {} {
+   variable simulators
+
+   if {![info exists simulators]} {
+      set simulators {}
+      if {[info exists ::XCIRCUIT_SPICE] &&
+		[auto_execok $::XCIRCUIT_SPICE] != {}} {
+	 lappend simulators ngspice
+      }
+      if {![catch xcircuit::chip::installed found] && $found} {
+	 lappend simulators chipmunk
+      }
+   }
+   return $simulators
+}
+
+#----------------------------------------------------------------------
 # Tell the user something
 #----------------------------------------------------------------------
 

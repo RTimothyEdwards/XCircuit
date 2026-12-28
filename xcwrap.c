@@ -216,6 +216,11 @@ Xcircuit_Init(Tcl_Interp *interp)
    sprintf(version_string, "%s", PROG_VERSION);
    Tcl_SetVar(interp, "XCIRCUIT_VERSION", version_string, TCL_GLOBAL_ONLY);
 
+   /* The command which runs ngspice, that was set by "configure" */
+#ifdef SPICE_EXEC
+   Tcl_SetVar(interp, "XCIRCUIT_SPICE", SPICE_EXEC, TCL_GLOBAL_ONLY);
+#endif
+
 #ifdef ASG
    /* Set a variable in Tcl indicating that the ASG module is compiled in */
    Tcl_SetVar(interp, "XCIRCUIT_ASG", "1", TCL_GLOBAL_ONLY);

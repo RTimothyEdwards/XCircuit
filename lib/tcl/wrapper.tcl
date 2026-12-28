@@ -86,6 +86,14 @@ proc xcircuit::new_window { name } {
 	${name}.menubar.windowbutton ${name}.menubar.netlistbutton \
 	-ipadx 10 -sticky news
 
+  # The "Simulation" menu is only there if there is a simulator
+
+  if {[xcircuit::simulators] != {}} {
+     menubutton ${name}.menubar.simulationbutton -text Simulation \
+	-menu ${name}.menubar.simulationbutton.simulationmenu
+     grid ${name}.menubar.simulationbutton -row 0 -column 6 -ipadx 10 -sticky news
+  }
+
   # The top message bar
 
   label ${name}.message -text \
@@ -1948,7 +1956,7 @@ proc xcircuit::promptloadfile {} {
 	[.filelist.techself.techselect cget -text] \
 	-target $XCOps(library); wm withdraw .filelist}
    .filelist.listwin.win configure -data \
-	"ps eps sch sym spice spc spi ckt sp cir cdl"
+	"ps eps lgf lfo sch sym spice spc spi ckt sp cir cdl"
    .filelist.textent.title.field configure -text "Select file to load:"
    .filelist.textent.txt delete 0 end
    xcircuit::popupfilelist
@@ -2758,16 +2766,52 @@ image create photo img_tg -file ${XCIRCUIT_LIB_DIR}/pixmaps/tg.gif
 image create photo img_tp -file ${XCIRCUIT_LIB_DIR}/pixmaps/tp.gif
  
 #----------------------------------------------------------------------
+# The menu for each simulator that was found
+#----------------------------------------------------------------------
+
+proc xcircuit::makesimulationmenu {window} {
+   global XCOps
+
+   set simulators [xcircuit::simulators]
+   if {$simulators == {}} return
+   set m [menu ${window}.menubar.simulationbutton.simulationmenu -tearoff 0]
+   if {"ngspice" in $simulators} {
+      $m add command -label "Simulate with ngspice" -command \
+	{xcircuit::simulate}
+      $m add command -label "Simulate, show live values" -command \
+	{xcircuit::simulate -live}
+      $m add command -label "Stop ngspice simulation" -command {xcircuit::simstop}
+      $m add check -label "Show ngspice output" -variable XCOps(simwindow) \
+	-onvalue true -offvalue false -command {xcircuit::sim::showwindow}
+      $m add command -label "Clear simulation values" -command {xcircuit::simclear}
+   }
+   if {[llength $simulators] > 1} {$m add separator}
+   if {"chipmunk" in $simulators} {
+      $m add check -label "Simulate with chipmunk" -variable XCOps(chipmunk) \
+	-onvalue true -offvalue false -command {xcircuit::chiptoggle}
+      $m add command -label "Reset chipmunk simulation" -command \
+	{xcircuit::chipreset}
+      $m add separator
+      $m add command -label "New scope" -command \
+	{xcircuit::promptscope new}
+      $m add command -label "Add traces to scope" -command \
+	{xcircuit::promptscope add}
+   }
+}
+
+#----------------------------------------------------------------------
 
 proc xcircuit::makemenus {window} {
    global XCOps
+
+   xcircuit::makesimulationmenu $window
 
    set m [menu ${window}.menubar.filebutton.filemenu -tearoff 0]
    $m add command -label "New Window" -command {xcircuit::forkwindow}
    $m add command -label "Close Window" -command \
 	"xcircuit::closewindow ${window}.mainframe.mainarea.drawing"
    $m add separator
-   $m add command -label "Read XCircuit File" -command {xcircuit::promptloadfile}
+   $m add command -label "Read File" -command {xcircuit::promptloadfile}
    if {![catch {set XCOps(module,files)}]} {
 	$m add command -label "Write All..." -command {xcircuit::promptwriteall}
    }
@@ -3358,28 +3402,6 @@ proc xcircuit::makemenus {window} {
    $m add command -label "Write pcb" -command \
 	{if {$XCOps(forcenets)} {xcircuit::netlist update}; \
 	xcircuit::netlist write pcb pcbnet}
-
-   $m add separator
-   $m add command -label "Simulate with ngspice" -command \
-	{xcircuit::simulate}
-   $m add command -label "Simulate, show live values" -command \
-	{xcircuit::simulate -live}
-   $m add command -label "Stop simulation" -command {xcircuit::simstop}
-   $m add check -label "Show ngspice output" -variable XCOps(simwindow) \
-	-onvalue true -offvalue false -command {xcircuit::sim::showwindow}
-   $m add command -label "Clear simulation values" -command {xcircuit::simclear}
-
-   $m add separator
-   $m add command -label "Load for chipmunk (.lgf)" -command \
-	{xcircuit::promptchipload}
-   $m add check -label "Simulate with chipmunk" -variable XCOps(chipmunk) \
-	-onvalue true -offvalue false -command {xcircuit::chiptoggle}
-   $m add command -label "Reset chipmunk simulation" -command \
-	{xcircuit::chipreset}
-   $m add command -label "New scope" -command \
-	{xcircuit::promptscope new}
-   $m add command -label "Add traces to scope" -command \
-	{xcircuit::promptscope add}
 
    set m2 [menu $m.pinmenu -tearoff 0]
    $m2 add command -label "Normal label" -command {xcircuit::label type normal}
