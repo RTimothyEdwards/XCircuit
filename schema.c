@@ -687,7 +687,7 @@ int findsubschems(int toppage, objectptr cschem, int level, short *pagelist,
 		  oparamptr ops;
 	          ops = find_param(cinst, "link");
 	          if ((ops != NULL) && (ops->type == XC_STRING)) {
-	             char *filename = textprint(ops->parameter.string, cinst);
+	             char *filename = textprint(unlinkparam(ops->parameter.string), cinst);
 		     if (!strcmp(filename, "%n") || !strcmp(filename, "%N") ||
 			  !strcmp(filename, xobjs.pagelist[pageno]->filename)) {
 		        free(filename);

@@ -865,7 +865,7 @@ static PyObject *xc_getobject(PyObject *self, PyObject *args)
             PyList_SetItem(dlist, i,
 		PyFloat_FromDouble((double)(ops->parameter.fvalue)));
 	 else if (ops->type == XC_STRING)
-            PyList_SetItem(dlist, i, PyGetStringParts(ops->parameter.string));
+            PyList_SetItem(dlist, i, PyGetStringParts(unlinkparam(ops->parameter.string)));
       }
       PyDict_SetItem(rdict, PyString_FromString("parameters"), dlist);
    }

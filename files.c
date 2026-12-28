@@ -377,7 +377,7 @@ void free_single(genericptr genobj)
 	 /* if (find_indirect_param(geninst, ops->key) == NULL) { */
 	    switch(ops->type) {
 	       case XC_STRING:
-	          freelabel(ops->parameter.string);
+	          freelabel(unlinkparam(ops->parameter.string));
 	          break;
 	       case XC_EXPR:
 	          free(ops->parameter.expr);
@@ -650,7 +650,7 @@ short objcompare(objectptr obja, objectptr objb)
 	 else if (opsa->type != opsb->type) return False;
 	 switch (opsa->type) {
 	    case XC_STRING:
-	       if (stringcomp(opsa->parameter.string, opsb->parameter.string))
+	       if (stringcomp(unlinkparam(opsa->parameter.string), unlinkparam(opsb->parameter.string)))
 		  return False;
 	       break;
 	    case XC_EXPR:
@@ -6639,7 +6639,7 @@ void printobjectparams(FILE *ps, objectptr localdata)
 	    free(ps_expr);
 	    break;
 	 case XC_STRING:
-	    segs = writelabelsegs(ps, &stcount, ops->parameter.string);
+	    segs = writelabelsegs(ps, &stcount, unlinkparam(ops->parameter.string));
 	    if (segs == 0) {
 	       /* When writing object parameters, we cannot allow a */
 	       /* NULL value.  Instead, print an empty string ().   */
@@ -6752,7 +6752,7 @@ short printparams(FILE *ps, objinstptr sinst, short stcount)
 
          switch (ops->type) {
 	    case XC_STRING:
-	       segs = writelabelsegs(ps, &loccount, ops->parameter.string);
+	       segs = writelabelsegs(ps, &loccount, unlinkparam(ops->parameter.string));
 	       if (segs == 0) {
 		  /* When writing object parameters, we cannot allow a	*/
 		  /* NULL value.  Instead, print an empty string ().	*/

@@ -203,6 +203,27 @@ stringpart *splitstring(int tpos, stringpart **strtop, objinstptr localinst)
 }
 
 /*----------------------------------------------------------------------*/
+/* The end of a parameter is linked to the rest of the label while the	*/
+/* label is read (see linkstring()).  The link stays if reading stops	*/
+/* inside the parameter, for example at the text cursor.  Then the	*/
+/* parameter does not end where it should.  Remove the link before the	*/
+/* string of a parameter is used by itself, and always before it is	*/
+/* freed, because otherwise a part of the label is freed with it.	*/
+/*----------------------------------------------------------------------*/
+
+stringpart *unlinkparam(stringpart *string)
+{
+   stringpart *strptr;
+
+   for (strptr = string; strptr != NULL; strptr = strptr->nextpart)
+      if (strptr->type == PARAM_END) {
+	 strptr->nextpart = NULL;
+	 break;
+      }
+   return string;
+}
+
+/*----------------------------------------------------------------------*/
 /* Get the next string part, linking to a parameter if necessary	*/
 /*----------------------------------------------------------------------*/
 
@@ -1574,7 +1595,7 @@ stringpart *stringcopyback(stringpart *string, objinstptr thisinst)
 	       Fprintf(stderr, "Error:  Bad parameter %s encountered!\n", key);
 	    }
 	    else if (pparam->type == XC_STRING) {
-	       freelabel(pparam->parameter.string);
+	       freelabel(unlinkparam(pparam->parameter.string));
 	       pparam->parameter.string = curtop;
 	       key = NULL;
 	    }

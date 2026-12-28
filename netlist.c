@@ -445,7 +445,7 @@ static char *spice_device_name(objectptr cschem, CalllistPtr clist)
     if (clist->arrayindex != NULL)
 	index = strdup(clist->arrayindex);
     else if (ops != NULL && ops->type == XC_STRING)
-	index = textprint(ops->parameter.string, clist->callinst);
+	index = textprint(unlinkparam(ops->parameter.string), clist->callinst);
     else
 	index = strdup(d36a(devindex(cschem, clist)));
 
@@ -1279,7 +1279,7 @@ static oparamptr find_index_param(objectptr thisobj)
     oparamptr ops;
 
     for (ops = thisobj->params; ops != NULL; ops = ops->next)
-	if (ops->type == XC_STRING && !textcomp(ops->parameter.string, "?", NULL))
+	if (ops->type == XC_STRING && !textcomp(unlinkparam(ops->parameter.string), "?", NULL))
 	    return ops;
     return NULL;
 }
@@ -1303,7 +1303,7 @@ static char **array_indices(objinstptr thisinst, int *number)
     ops = match_instance_param(thisinst, ops->key);
     if (ops == NULL || ops->type != XC_STRING) return NULL;
 
-    text = textprint(ops->parameter.string, thisinst);
+    text = textprint(unlinkparam(ops->parameter.string), thisinst);
     if (strpbrk(text, "[,*:.") != NULL || strchr(text, areawin->buschar) != NULL) {
 
 	/* For devices "M[1:0]", the text is only "[1:0]".  Put something */
@@ -4757,10 +4757,10 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 		     if (ops == NULL) {
 		        for (ops = cschem->params; ops != NULL; ops = ops->next) {
 		           if (ops->type == XC_STRING) {
-			      if (!textcomp(ops->parameter.string, _STR, NULL)) {
+			      if (!textcomp(unlinkparam(ops->parameter.string), _STR, NULL)) {
 			         /* substitute the parameter or default */
 			         instops = find_param(cinst, ops->key);
-			         optr = instops->parameter.string;
+			         optr = unlinkparam(instops->parameter.string);
 			         if (stringlength(optr, True, cinst) > 0) {
 				    snew = textprint(optr, cinst);
 			            sout = (char *)realloc(sout, strlen(sout)
@@ -4820,7 +4820,7 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 		  if (autonumber) {
 		     copyparams(cinst, cinst);
 		     ops = match_instance_param(cinst, key);
-		     optr = ops->parameter.string;
+		     optr = unlinkparam(ops->parameter.string);
 		     if (!textncomp(optr, "?", cinst)) {
 		        optr->data.string = (char *)realloc(optr->data.string,
 				strlen(sout + k) + 1);
@@ -4838,7 +4838,7 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 		     ops = match_param(cschem, key);
 		     if (ops->type == XC_STRING) {
 			CalllistPtr plist;
-			if (!textcomp(ops->parameter.string, "?", NULL)) {
+			if (!textcomp(unlinkparam(ops->parameter.string), "?", NULL)) {
 			   if (is_flat) {
 			      /* Ignore the value and generate one instead */
 			      newindex = devflatindex(clist->devname);
@@ -5285,7 +5285,7 @@ void resolve_devnames(objectptr cschem)
 
          ops = find_param(calls->callinst, "class");
          if (ops && (ops->type == XC_STRING)) 
-	    calls->devname = textprint(ops->parameter.string, NULL);
+	    calls->devname = textprint(unlinkparam(ops->parameter.string), NULL);
 	 else {
 	    /* The slow way---parse info labels for any device information */
             if ((stmp = parseinfo(cschem, calls->callinst->thisobject, calls,
@@ -5326,13 +5326,13 @@ void resolve_devindex(objectptr cschem, Boolean autonumber)
 	    break;
 
       if (ops && (ops->type == XC_STRING)) {
- 	 if (!textcomp(ops->parameter.string, "?", NULL)) {
+ 	 if (!textcomp(unlinkparam(ops->parameter.string), "?", NULL)) {
 	    cinst = calls->callinst;
 	    ips = match_instance_param(cinst, idxtype[j]);
 	    if ((autonumber == TRUE) && (ips == NULL)) {
 	       copyparams(cinst, cinst);
 	       ops = match_instance_param(cinst, idxtype[j]);
-	       optr = ops->parameter.string;
+	       optr = unlinkparam(ops->parameter.string);
 	       newindex = devindex(cschem, calls);
 	       stmp = d36a(newindex);
 	       optr->data.string = (char *)realloc(optr->data.string, strlen(stmp) + 1);
@@ -5340,7 +5340,7 @@ void resolve_devindex(objectptr cschem, Boolean autonumber)
 	    }
 	    else if (calls->devindex < 0) {
 	       if (ips != NULL) {
-	          optr = ips->parameter.string;
+	          optr = unlinkparam(ips->parameter.string);
 		  if (optr->type != TEXT_STRING) {
 		     /* Not a simple string.  Dump the text. */
 		     char *snew = NULL;
@@ -5357,7 +5357,7 @@ void resolve_devindex(objectptr cschem, Boolean autonumber)
 		     /* doesn't happen.  If it does, quietly remove the	*/
 		     /* unneeded instance value.			*/
 
-		     if (!stringcomp(ops->parameter.string, ips->parameter.string))
+		     if (!stringcomp(unlinkparam(ops->parameter.string), unlinkparam(ips->parameter.string)))
 			resolveparams(cinst);
 	          }
 	          else
@@ -5429,7 +5429,7 @@ void unnumber(objectptr cschem) {
          if ((ops = match_param(calls->callobj, idxtype[j])) != NULL) break;
 
       if (ops && (ops->type == XC_STRING)) {
- 	 if (!textcomp(ops->parameter.string, "?", NULL)) {
+ 	 if (!textcomp(unlinkparam(ops->parameter.string), "?", NULL)) {
 	    ips = match_instance_param(calls->callinst, idxtype[j]);
 	    if (ips != NULL)
 	       free_instance_param(calls->callinst, ips);
@@ -5796,7 +5796,7 @@ void tclhierarchy(objectptr cschem, objinstptr cinst, CalllistPtr cfrom, Tcl_Obj
 			Tcl_NewDoubleObj((double)paramlist->parameter.fvalue));
 	       break;
 	    case XC_STRING:
-	       tcllabel = TclGetStringParts(paramlist->parameter.string);
+	       tcllabel = TclGetStringParts(unlinkparam(paramlist->parameter.string));
 	       /* Should get rid of last entry, "End Parameter"; not needed */
 	       Tcl_ListObjAppendElement(xcinterp, tclparams, tcllabel);
 	       break;
@@ -5860,7 +5860,7 @@ void tclhierarchy(objectptr cschem, objinstptr cinst, CalllistPtr cfrom, Tcl_Obj
 			}
 		     }
 	             Tcl_ListObjAppendElement(xcinterp, tclparams,
-				TclGetStringParts(paramlist->parameter.string));
+				TclGetStringParts(unlinkparam(paramlist->parameter.string)));
 		     break;
 		  case XC_EXPR:
 		     Tcl_ListObjAppendElement(xcinterp, tclparams,
@@ -6070,7 +6070,7 @@ void pyhierarchy(objectptr cschem, CalllistPtr cfrom, PyObject *cktlist)
 	    PyList_Append(pyparams,
 			PyFloat_FromDouble((double)paramlist->parameter.fvalue));
 	 else if (paramlist->type == XC_STRING) {
-	    pylabel = PyGetStringParts(paramlist->parameter.string);
+	    pylabel = PyGetStringParts(unlinkparam(paramlist->parameter.string));
 	    /* Should get rid of last entry, "End Parameter"; not needed */
 	    PyList_Append(pyparams, pylabel);
 	 }
@@ -6105,7 +6105,7 @@ void pyhierarchy(objectptr cschem, CalllistPtr cfrom, PyObject *cktlist)
 			PyFloat_FromDouble((double)paramlist->parameter.fvalue));
 	       else if (paramlist->type == XC_STRING)
 	          PyList_Append(pyparams,
-			PyGetStringParts(paramlist->parameter.string));
+			PyGetStringParts(unlinkparam(paramlist->parameter.string)));
 	    }
 	    PyDict_SetItem(pynewcall, PyString_FromString("parameters"),
 			pyparams);

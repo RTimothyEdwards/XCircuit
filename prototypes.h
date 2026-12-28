@@ -976,6 +976,7 @@ extern void makerefcycle(pointselect *, short);
 extern Boolean hasparameter(labelptr);
 extern void joinlabels(void);
 extern void drawparamlabels(labelptr, short);
+extern stringpart *unlinkparam(stringpart *);
 extern stringpart *nextstringpart(stringpart *, objinstptr);
 extern stringpart *nextstringpartrecompute(stringpart *, objinstptr);
 extern stringpart *makesegment(stringpart **, stringpart *);

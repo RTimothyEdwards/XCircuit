@@ -3051,7 +3051,7 @@ Tcl_Obj *GetParameterValue(objectptr refobj, oparamptr ops, Boolean verbatim,
 
    switch (ops->type) {
       case XC_STRING:
-	 robj = TclGetStringParts(ops->parameter.string);
+	 robj = TclGetStringParts(unlinkparam(ops->parameter.string));
 	 break;
       case XC_EXPR:
 	 if (verbatim)
@@ -3105,7 +3105,7 @@ int SetParameterValue(Tcl_Interp *interp, oparamptr ops, Tcl_Obj *objv)
       case XC_STRING:
 	 result = GetXCStringFromList(interp, objv, &strptr);
 	 if (result != TCL_OK) return result;
-	 freelabel(ops->parameter.string);
+	 freelabel(unlinkparam(ops->parameter.string));
 	 /* Must add a "param end" */
          newpart = makesegment(&strptr, NULL);
          newpart->nextpart = NULL;
@@ -7923,7 +7923,7 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 			   /* priority over any default value in the object!	*/
 		           ops = find_param(tinst, key);
 		           if ((ops != NULL) && (ops->type == XC_STRING)) {
- 			      filename = textprint(ops->parameter.string, tinst);
+ 			      filename = textprint(unlinkparam(ops->parameter.string), tinst);
 			      if (strlen(filename) > 0) {
 				 if ((result = loadlinkfile(tinst, filename, target,
 						(linktype == LinkLoadIdx))) > 0) {
@@ -9411,7 +9411,7 @@ Tcl_Obj *evaluate_raw(objectptr thisobj, oparamptr ops, objinstptr pinst,
 		  snprintf(promoted, 12, "%g", ips->parameter.fvalue);
 		  break;
 	       case XC_STRING:
-		  promoted = textprint(ips->parameter.string, pinst);
+		  promoted = textprint(unlinkparam(ips->parameter.string), pinst);
 		  break;
 	       case XC_EXPR:
 		  /* We really ought to prevent infinite loops here. . .*/
@@ -9473,7 +9473,7 @@ char *evaluate_expr(objectptr thisobj, oparamptr ops, objinstptr pinst)
    if ((status == TCL_ERROR) && (ips != NULL)) {
       switch(ips->type) {
 	 case XC_STRING:
-            rexpr = textprint(ips->parameter.string, pinst);
+            rexpr = textprint(unlinkparam(ips->parameter.string), pinst);
 	    break;
 	 case XC_FLOAT:
 	    fp = ips->parameter.fvalue;

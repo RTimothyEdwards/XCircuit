@@ -734,7 +734,7 @@ static void add_inst_param(objinstptr inst, char *key, char *value)
 
     if (def == NULL) return;
     if (def->type == XC_STRING && !is_expression(value) &&
-		!textcomp(def->parameter.string, value, NULL)) return;
+		!textcomp(unlinkparam(def->parameter.string), value, NULL)) return;
 
     /* An expression can only be replaced by another expression */
     ops = new_param(key, value, (def->type == XC_EXPR) ? TRUE : FALSE);
@@ -3278,7 +3278,7 @@ static char *param_text(objinstptr inst, oparamptr ops)
 
     switch (ops->type) {
 	case XC_STRING:
-	    return plain_text(ops->parameter.string, inst, FALSE);
+	    return plain_text(unlinkparam(ops->parameter.string), inst, FALSE);
 	case XC_EXPR:
 	    text = evaluate_expr(inst->thisobject, ops, inst);
 	    return (text == NULL) ? strdup("") : text;
@@ -3316,7 +3316,7 @@ static char *object_param(objectptr obj, char *key)
     oparamptr ops = match_param(obj, key);
 
     if (ops == NULL || ops->type != XC_STRING) return NULL;
-    return plain_text(ops->parameter.string, NULL, TRUE);
+    return plain_text(unlinkparam(ops->parameter.string), NULL, TRUE);
 }
 
 /* Name of an object without the name of its library */
@@ -3928,8 +3928,8 @@ static Boolean same_object(objectptr a, objectptr b)
 	other = match_param(b, ops->key);
 	if (other == NULL || other->type != ops->type) return FALSE;
 	if (ops->type == XC_STRING) {
-	    if (!same_text(plain_text(ops->parameter.string, NULL, TRUE),
-			plain_text(other->parameter.string, NULL, TRUE))) return FALSE;
+	    if (!same_text(plain_text(unlinkparam(ops->parameter.string), NULL, TRUE),
+			plain_text(unlinkparam(other->parameter.string), NULL, TRUE))) return FALSE;
 	}
 	else if (ops->type == XC_EXPR && strcmp(ops->parameter.expr,
 			other->parameter.expr)) return FALSE;

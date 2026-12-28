@@ -1471,7 +1471,7 @@ void copycat()
 	       newops->parameter.fvalue = ops->parameter.fvalue;
 	       break;
 	    case XC_STRING:
-	       newops->parameter.string = stringcopy(ops->parameter.string);
+	       newops->parameter.string = stringcopy(unlinkparam(ops->parameter.string));
 	       break;
 	    case XC_EXPR:
 	       newops->parameter.expr = strdup(ops->parameter.expr);
