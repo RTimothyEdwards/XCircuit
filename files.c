@@ -959,6 +959,8 @@ Boolean xc_variable_expand(char *filename, int nchars)
 #ifdef TCL_WRAPPER
       /* Interpret as a Tcl variable */
       varsub = (char *)Tcl_GetVar(xcinterp, varpos + 1, TCL_NAMESPACE_ONLY);
+      if (varsub == NULL)	/* When called from inside of a namespace */
+	 varsub = (char *)Tcl_GetVar(xcinterp, varpos + 1, TCL_GLOBAL_ONLY);
 #else
       /* Interpret as an environment variable */
       varsub = (char *)getenv((const char *)(varpos + 1));

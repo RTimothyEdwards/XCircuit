@@ -323,6 +323,13 @@ static rawdata *read_raw(char *filename, char *wanted, char **error)
 	 if (*first == '\0') strcpy(first, type);
 	 use = !strcmp(type, first) ? TRUE : FALSE;
 
+	 /* ngspice writes its constants if there was no simulation */
+
+	 if (!strncasecmp(type, "constant", 8)) {
+	    use = FALSE;
+	    if (!strcmp(first, type)) *first = '\0';
+	 }
+
 	 /* All data sets must have the same variables */
 
 	 if (use && raw->name != NULL && (raw->variables != variables ||

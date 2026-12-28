@@ -311,13 +311,13 @@ Boolean getnexthier(pushlistptr stack, char **hierstr, objinstptr callinst,
 	 devlen = (canonical || calls->devname == NULL) ?
 		strlen(callinst->thisobject->name) : strlen(calls->devname);
 	 devstr = d36a(calls->devindex);
-	 devlen += strlen(devstr) + 1;
+	 devlen += strlen(devstr) + 4;		/* "/", "(", ")", and the end */
 	 if (*hierstr == NULL) {
 	    *hierstr = malloc(devlen);
 	    hierlen = 0;
 	 }
 	 else {
-	    hierlen = strlen(*hierstr) + 2;
+	    hierlen = strlen(*hierstr);
 	    *hierstr = realloc(*hierstr, hierlen + devlen);
 	 }
 	 if (canonical)
@@ -4665,7 +4665,7 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 
 		     /* Do variable and tilde expansion on the filename */
 		     xc_tilde_expand(_STR, STRSIZE - 1);
-		     xc_variable_expand(_STR, STRSIZE - 1);
+		     while (xc_variable_expand(_STR, STRSIZE - 1));
 
 		     /* Check if this file has been included already */
 		     if (include_once) {
