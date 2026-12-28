@@ -949,8 +949,13 @@ short undo_one_action()
 	       int tmpanchor;
 	       labelptr elab = (labelptr)(erec->element);
 	       undrawtext(elab);
-	       tmpstr = elab->string;
+
+	       /* Save the string with the values of its parameters */
+	       tmpstr = stringcopyall(elab->string, thisrecord->thisinst);
+	       freelabel(elab->string);
 	       tmpanchor = (int)elab->anchor;
+	       /* Without instance values, the defaults would be changed */
+	       copyparams(thisrecord->thisinst, thisrecord->thisinst);
 	       elab->string = stringcopyback(erec->save.string,
 				thisrecord->thisinst);
 	       elab->anchor = (short)thisrecord->idata;
@@ -1416,8 +1421,13 @@ short redo_one_action()
 	       int tmpanchor;
 	       labelptr elab = (labelptr)(erec->element);
 	       undrawtext(elab);
-	       tmpstr = elab->string;
+
+	       /* Save the string with the values of its parameters */
+	       tmpstr = stringcopyall(elab->string, thisrecord->thisinst);
+	       freelabel(elab->string);
 	       tmpanchor = (int)elab->anchor;
+	       /* Without instance values, the defaults would be changed */
+	       copyparams(thisrecord->thisinst, thisrecord->thisinst);
 	       elab->string = stringcopyback(erec->save.string,
 				thisrecord->thisinst);
 	       elab->anchor = (short)thisrecord->idata;
