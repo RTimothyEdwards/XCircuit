@@ -724,9 +724,16 @@ proc xcircuit::chip::loop {} {
 
 #----------------------------------------------------------------------
 
+# Find the simulator.  It is normally installed next to xcircuit, or in one of
+# the usual places.  For any other one, set the environment variable TCLLIBPATH.
+
 proc xcircuit::chip::init {} {
-   foreach dir {/usr/local/lib /usr/lib64 /usr/lib} {
-      if {[lsearch $::auto_path $dir] < 0} {lappend ::auto_path $dir}
+   set dirs {/usr/local/lib /usr/lib64 /usr/lib}
+   if {[info exists ::env(XCIRCUIT_LIB_DIR)]} {
+      set dirs [linsert $dirs 0 [file dirname $::env(XCIRCUIT_LIB_DIR)]]
+   }
+   foreach dir $dirs {
+      if {[lsearch -exact $::auto_path $dir] < 0} {lappend ::auto_path $dir}
    }
    package require Tclchipmunk
 }
