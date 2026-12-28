@@ -48,6 +48,8 @@ namespace eval xcircuit::chip {
    variable defaults		;# Values of a new gate of each kind
    variable set			;# Value that was set, of each
 				;# "instance,number"
+   variable points		;# Number of each position of a pin
+   variable placed		;# This number, of each "instance,pin"
    variable initial		;# State of each instance when it was loaded
    variable names		;# Net in the simulator of each name in SPICE
    variable lastnet 0
@@ -62,6 +64,8 @@ namespace eval xcircuit::chip {
    array set numbers {}
    array set defaults {}
    array set set {}
+   array set points {}
+   array set placed {}
    array set initial {}
 }
 
@@ -220,8 +224,9 @@ proc xcircuit::chip::getdefaults {kind gate} {
 #----------------------------------------------------------------------
 # Get the circuit of the page from xcircuit.  Subcircuits are expanded.
 # Sets the array "found":  For each instance, a list of the kind of gate,
-# the pins with their nets, the attributes with their values, and the name
-# of the symbol.  A net is "<path>:<ID>", or the name of a global net.
+# the pins with their nets, the attributes with their values, the name of
+# the symbol, and the pins with their positions.  A net is "<path>:<ID>", or
+# the name of a global net.  A position is "<path>:<x> <y>".
 #----------------------------------------------------------------------
 
 proc xcircuit::chip::getcircuit {} {
@@ -301,8 +306,15 @@ proc xcircuit::chip::expand {circuitsvar globalsvar name path ports} {
 	 set names {}
 	 catch {set names [dict get $circuits($child) nets]}
 	 set byname {}
+	 set positions {}
+	 set places {}
+	 catch {set positions [dict get $call positions]}
 	 if {[dict exists $circuits($child) ports]} {
 	    foreach {port id} [dict get $circuits($child) ports] {
+	       if {[dict exists $names $id] && [dict exists $positions $port]} {
+		  dict set places [plain [dict get $names $id]] \
+				$path:[dict get $positions $port]
+	       }
 	       if {[dict exists $names $id] && [dict exists $connections $port]} {
 		  dict set byname [plain [dict get $names $id]] \
 				[dict get $connections $port]
@@ -310,12 +322,16 @@ proc xcircuit::chip::expand {circuitsvar globalsvar name path ports} {
 	    }
 	 }
 	 set pinnets {}
+	 set pinplaces {}
 	 foreach {number pin} $pinlist {
+	    if {[dict exists $places $pin]} {
+	       lappend pinplaces $number [dict get $places $pin]
+	    }
 	    if {[dict exists $byname $pin]} {
 	       lappend pinnets $number [dict get $byname $pin]
 	    }
 	 }
-	 set found($inst) [list $kind $pinnets $attributes $child]
+	 set found($inst) [list $kind $pinnets $attributes $child $pinplaces]
       } else {
 	 # The nets inside are known by the numbers of the subcircuit
 	 set inner {}
@@ -456,6 +472,7 @@ proc xcircuit::chip::sync {} {
 	 setinitial $inst
       }
       setattributes $inst $kind $attributes
+      place $inst
 
       foreach {pin net} $pinnets {
 	 set name $nets($net)
@@ -484,11 +501,37 @@ proc xcircuit::chip::removegate {inst} {
    variable gates
    variable pins
    variable set
+   variable placed
 
+   array unset placed $inst,*
    foreach gate $gates($inst) {chipmunk::gate delete $gate}
    unset gates($inst)
    array unset pins $inst,*
    array unset set $inst,*
+}
+
+#----------------------------------------------------------------------
+# Tell the simulator which pins touch each other.  Current meters measure
+# the pins that they touch.
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::place {inst} {
+   variable found
+   variable gates
+   variable points
+   variable placed
+
+   foreach {pin position} [lindex $found($inst) 4] {
+      if {![info exists points($position)]} {
+	 set points($position) [array size points]
+      }
+      set point $points($position)
+      if {[info exists placed($inst,$pin)] && $placed($inst,$pin) == $point} {
+	 continue
+      }
+      foreach gate $gates($inst) {chipmunk::gate place $gate $pin $point}
+      set placed($inst,$pin) $point
+   }
 }
 
 #----------------------------------------------------------------------
@@ -652,6 +695,8 @@ proc xcircuit::chipstart {} {
    variable chip::gates
    variable chip::pins
    variable chip::set
+   variable chip::points
+   variable chip::placed
 
    chip::init
    chipstop
@@ -659,6 +704,8 @@ proc xcircuit::chipstart {} {
    array unset gates
    array unset pins
    array unset set
+   array unset points
+   array unset placed
    chip::sync
    set running 1
    after idle xcircuit::chip::loop
@@ -865,4 +912,37 @@ proc xcircuit::chip::netvoltage {position} {
    set net [xcircuit::netlist get $position -up -spice -quiet]
    if {![info exists names($net)]} {return -code error {}}
    return [chipmunk::value $names($net)]
+}
+
+#----------------------------------------------------------------------
+# The text of a meter, while its symbol is drawn.  Chipmunk's meters show a
+# voltage or a current.  With another simulator it is the voltage at the
+# position of the pin.
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::meter {} {
+   variable gates
+
+   set inst [join [xcircuit::netlist get -handles -quiet] /]
+   if {![info exists gates($inst)]} {return -code error {}}
+   set gate [lindex $gates($inst) 0]
+   set value [chipmunk::gate get $gate "Present Value"]
+   if {$value == {}} {return -}
+   set value [xcircuit::sim::engineering $value]
+
+   # An ISCOPE has no function, because it is always a current
+
+   if {[catch {chipmunk::gate get $gate "Meter Function"} function] ||
+		$function == "Current"} {
+      append value A
+   }
+   return $value
+}
+
+proc xcircuit::simmeter {{position {0 0}}} {
+   variable chip::running
+
+   if {!$running} {return [simnet $position]}
+   if {[catch chip::meter value]} {return -code error {}}
+   return $value
 }

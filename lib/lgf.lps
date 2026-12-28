@@ -14,7 +14,7 @@
 % Depend ARROW1 arrowhead
 % Depend ARROW2 arrowhead
 % Depend MMETER arrowhead
-% Depend ISCOPE MMETER
+% Depend ISCOPE arrowhead
 % Depend GINST1 arrowhead
 % Depend SW2 arrowhead
 % Depend SW4 arrowhead
@@ -766,7 +766,7 @@ endgate
 } def
 
 /MMETER {
-<</value (-) (xcircuit::simnet {-32 -32}) pop
+<</value (-) (xcircuit::simmeter {-32 -32}) pop
 /@decimal_digits (3) /@meter_function (Voltage) >> begingate
 1 1.00 -24 -24 -8 -8 2 polygon
 0 1.00 -8 -8 -8 8 8 8 8 -8 4 polygon
@@ -782,9 +782,13 @@ endgate
 } def
 
 /ISCOPE {
-<< /@decimal_digits (3) >> begingate
+<</value (-) (xcircuit::simmeter {-32 -32}) pop
+/@decimal_digits (3) >> begingate
 1 1.00 8 8 32 32 48 32 3 polygon
-1.00 0 0 0 MMETER
+1 1.00 -24 -24 -8 -8 2 polygon
+0 1.00 -8 -8 -8 8 8 8 8 -8 4 polygon
+0.75 225 -32 -32 arrowhead
+mark value {/Helvetica cf} ctmk 16 0 0.75 16 -8 label
 1.000 0.000 0.000 scb
 (1) {/Times-Roman cf} 2 7 0 1.00 -32 -32 pinlabel
 (2) {/Times-Roman cf} 2 4 0 1.00 48 32 pinlabel
