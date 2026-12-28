@@ -1688,6 +1688,9 @@ void trackelement(xcWidget w, caddr_t clientdata, caddr_t calldata)
 #endif
    UNUSED(clientdata); UNUSED(calldata);
 
+   /* The selection may be gone, for example after an undo event */
+   if (areawin->selects == 0) return;
+
    newpos = UGetCursorPos();
    u2u_snap(&newpos);
 
