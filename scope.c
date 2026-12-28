@@ -746,7 +746,7 @@ static objectptr new_scope(char *name, int width, int height)
    ops->parameter.string = NULL;
    ops->next = scope->params;
    scope->params = ops;
-   value = Tcl_NewStringObj("passthru", -1);
+   value = Tcl_NewStringObj("passthru xcircuit::scopeclick %h %x %y", -1);
    Tcl_IncrRefCount(value);
    SetParameterValue(xcinterp, ops, value);
    Tcl_DecrRefCount(value);

@@ -1557,9 +1557,25 @@ proc xcircuit::changeparamvalue {key current args} {
   }
   focus .parameter.valedit.entry
   .parameter.valedit.apply configure \
-	-command [subst {xcircuit::parameter set \
-	$key \[.parameter.valedit.entry get\] \
-	${args}; xcircuit::updateparams}]
+	-command [concat xcircuit::applyparamvalue [list $key] $args]
+}
+
+#----------------------------------------------------------------------
+# Set a parameter to the value in the entry, which can then be edited again
+#----------------------------------------------------------------------
+
+proc xcircuit::applyparamvalue {key args} {
+   xcircuit::parameter set $key [.parameter.valedit.entry get] {*}$args
+   xcircuit::updateparams force
+   set index [lsearch -exact [.parameter.keylist get 0 end] $key]
+   if {$index < 0} return
+   .parameter.vallist selection set $index
+
+   # Not for a choice, because this would show the list of choices again
+
+   if {[xcircuit::parameter type $key -forward] == "expression"} return
+   xcircuit::changeparamvalue $key [.parameter.vallist get $index] {*}$args
+   .parameter.valedit.entry selection range 0 end
 }
 
 #----------------------------------------------------------------------
@@ -1577,8 +1593,13 @@ proc xcircuit::updateparams { {mode {substring numeric expression}} } {
       set mode {substring numeric expression}
    }
 
-   while {[.parameter.keylist size] > 0} {.parameter.keylist delete 0}
-   while {[.parameter.vallist size] > 0} {.parameter.vallist delete 0}
+   # Keep the scroll position, unless other parameters will be shown
+
+   set oldkeys [.parameter.keylist get 0 end]
+   set position [lindex [.parameter.vallist yview] 0]
+
+   .parameter.keylist delete 0 end
+   .parameter.vallist delete 0 end
 
    .parameter.delete.deleteparam delete 0 last
 
@@ -1634,6 +1655,10 @@ proc xcircuit::updateparams { {mode {substring numeric expression}} } {
 	    .parameter.vallist insert end $p_val
          }
       }
+   }
+   if {[.parameter.keylist get 0 end] == $oldkeys} {
+      .parameter.keylist yview moveto $position
+      .parameter.vallist yview moveto $position
    }
 }
 
@@ -2369,13 +2394,15 @@ proc xcircuit::button1action {button cursor action {value {}}} {
 #----------------------------------------------------------------------
 # Do the action of an instance.  This is called when an instance is
 # clicked on in "Action" mode.  The action is a Tcl command in the
-# parameter "action", in which "%h" is the handle of the instance.  An
+# parameter "action", in which "%h" is the handle of the instance, and "%x"
+# and "%y" are the position of the click inside of the instance.  An
 # instance without this parameter shows the window with its parameters.
 # If the action is "passthru", then it is the action of the instance that
-# is inside of it at this position (see instance_action() in events.c).
+# is inside of it at this position (see instance_action() in events.c).  A
+# command after "passthru" is for all other positions.
 #----------------------------------------------------------------------
 
-proc xcircuit::action {inst} {
+proc xcircuit::action {inst {x 0} {y 0}} {
    set selected [xcircuit::select get]
    if {$selected != {}} {xcircuit::deselect}
    if {[catch {xcircuit::getparam $inst action} command]} {
@@ -2383,7 +2410,8 @@ proc xcircuit::action {inst} {
       xcircuit::prompteditparams
       return
    }
-   uplevel #0 [string map [list %h $inst] $command]
+   regsub {^passthru\s} $command {} command
+   uplevel #0 [string map [list %h $inst %x $x %y $y] $command]
 }
 
 #----------------------------------------------------------------------

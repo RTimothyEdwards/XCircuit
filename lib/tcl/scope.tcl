@@ -8,7 +8,7 @@
 #				Make a scope with traces of these nets.
 #				Without a position it follows the cursor
 #				until button 1 is pressed.
-#   xcircuit::addtraces <nets> ?<scope>?
+#   xcircuit::addtraces <nets> ?<scope>? ?<y>?
 #				Add traces to a scope, by default the one that
 #				is selected, or being edited, or the newest one.
 #
@@ -35,7 +35,8 @@
 #
 # These are symbols in "scope.lps".  Any other symbol with the same info label
 # can be used.  A division is 64 units, as long as the bars of the symbols.
-# To change a scope, descend into it, or click on a part in Action mode.
+# To change a scope, descend into it, or click on a part in Action mode.  A
+# click at the left edge of the frame asks for the net of a new trace.
 #
 # While a scope is running, the traces are only on the screen.  When it stops,
 # they become polygons, which can be edited, saved and printed.  They are
@@ -372,17 +373,21 @@ proc xcircuit::newscope {{nets {}} {position {}}} {
 # For the menu:  ask for the nets
 #----------------------------------------------------------------------
 
-proc xcircuit::promptscope {what} {
-   global XCOps
-
+proc xcircuit::promptscope {what {y {}}} {
    if {$what == "new"} {
       set command xcircuit::newscope
    } elseif {[catch scopes::find scope]} {
       xcircuit::chip::message $scope
       return
    } else {
-      set command [list xcircuit::scopes::addto $scope]
+      set command [list xcircuit::scopes::addto $scope $y]
    }
+   askscope $command
+}
+
+proc xcircuit::askscope {command} {
+   global XCOps
+
    set XCOps(dialog) scope
    xcircuit::removedialogline textent2 dialog
    .dialog.textent.title.field configure -text \
@@ -397,7 +402,7 @@ proc xcircuit::applyscope {command} {
    if {[catch {{*}$command $nets} result]} {xcircuit::chip::message $result}
 }
 
-proc xcircuit::scopes::addto {scope nets} {xcircuit::addtraces $nets $scope}
+proc xcircuit::scopes::addto {scope y nets} {xcircuit::addtraces $nets $scope $y}
 
 #----------------------------------------------------------------------
 # The scope that is selected, or that is being edited, or the newest one
@@ -422,6 +427,24 @@ proc xcircuit::scopes::find {} {
       if {[lindex $scope 1] == [lindex $name 0]} {set result [lindex $scope 0]}
    }
    return $result
+}
+
+#----------------------------------------------------------------------
+# Action of a scope where it has no part:  at the left edge of the frame, make
+# a new trace at this height.  The position is snapped to 1/8 division.
+#----------------------------------------------------------------------
+
+proc xcircuit::scopeclick {inst x y} {
+   set name [lindex [xcircuit::instance $inst object] 0]
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   foreach scope [xcircuit::scope list] {
+      if {[lindex $scope 1] != $name} continue
+      lassign [lindex $scope 2] left bottom right top
+      if {$y < $bottom || $y > $top || $x > $left + 24} return
+      askscope [list xcircuit::scopes::addto [lindex $scope 0] \
+		[expr {8 * round($y / 8.0)}]]
+      return
+   }
 }
 
 #----------------------------------------------------------------------
@@ -454,7 +477,7 @@ proc xcircuit::scaletext {scale unit} {
 # room for 5V.  The colors are readable on a light background.
 #----------------------------------------------------------------------
 
-proc xcircuit::addtraces {nets {scope {}}} {
+proc xcircuit::addtraces {nets {scope {}} {y {}}} {
    variable scopes::newest
    variable scopes::division
 
@@ -472,9 +495,14 @@ proc xcircuit::addtraces {nets {scope {}}} {
    if {[xcircuit::select] > 0} {xcircuit::deselect}
    set colors {#0000d0 #c00000 #007a00 #b05a00 #8000a0 #006a80}
    foreach net $nets {
-      set y [expr {$height - 72 * ($number % 6 + 1) - 12 * ($number / 6)}]
+      if {$y == {}} {
+	 set place [expr {$height - 72 * ($number % 6 + 1) - 12 * ($number / 6)}]
+      } else {
+	 set place $y
+	 incr y -72
+      }
       set color [xcircuit::color add [lindex $colors [expr {$number % 6}]]]
-      set part [xcircuit::scope add $scope SCOPETRACE [list 0 $y] $color]
+      set part [xcircuit::scope add $scope SCOPETRACE [list 0 $place] $color]
       xcircuit::scope set $scope $part net [list [list Text $net]]
       incr number
    }

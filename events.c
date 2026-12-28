@@ -1940,7 +1940,9 @@ int eventdispatch(int keywstate, int x, int y)
 /* determined by the Tcl procedure "xcircuit::action".  This does not	*/
 /* depend on what is selected.  If the action is "passthru", then it is	*/
 /* the action of the instance at the cursor inside of that one, which	*/
-/* has a handle like "<outer>/<inner>".					*/
+/* has a handle like "<outer>/<inner>".  If the action is "passthru	*/
+/* <command>", then this command is the action where nothing is inside.	*/
+/* The position of the cursor inside of the instance is also passed.	*/
 /*----------------------------------------------------------------------*/
 
 void instance_action()
@@ -1949,12 +1951,13 @@ void instance_action()
    objinstptr outer = areawin->topinstance;
    genericptr *pgen, found;
    short llx, lly, urx, ury;
-   int area, smallest;
+   int i, area, smallest;
    XPoint point = areawin->save;
    Matrix inverse;
    oparamptr ops;
    stringpart *part;
-   Tcl_Obj *cmd[2];
+   Boolean passthru = FALSE, other = FALSE;
+   Tcl_Obj *cmd[4];
 
    cmd[1] = Tcl_NewObj();
    Tcl_IncrRefCount(cmd[1]);
@@ -1977,6 +1980,7 @@ void instance_action()
 	 }
       }
       if (found == NULL) {
+	 if (other) break;
 	 Tcl_DecrRefCount(cmd[1]);
 	 return;
       }
@@ -1984,31 +1988,41 @@ void instance_action()
       outer = TOOBJINST(&found);
       Tcl_AppendPrintfToObj(cmd[1], "H%08lX", (unsigned long)outer);
 
-      /* Is the action the one of something inside? */
-
-      ops = find_param(outer, "action");
-      if (ops == NULL || ops->type != XC_STRING || outer->scale == 0.0) break;
-      for (part = ops->parameter.string; part != NULL &&
-		part->type != TEXT_STRING && part->type != PARAM_END;
-		part = part->nextpart);
-      if (part == NULL || part->type != TEXT_STRING ||
-		strcmp((char *)part->data.string, "passthru")) break;
-
+      if (outer->scale == 0.0) break;
       UResetCTM(&inverse);
       UPreMultCTM(&inverse, outer->position, outer->scale, outer->rotation);
       InvertCTM(&inverse);
       UTransformbyCTM(&inverse, &point, &point, 1);
+
+      /* Is the action the one of something inside? */
+
+      passthru = other = FALSE;
+      ops = find_param(outer, "action");
+      if (ops != NULL && ops->type == XC_STRING) {
+	 for (part = ops->parameter.string; part != NULL &&
+		part->type != TEXT_STRING && part->type != PARAM_END;
+		part = part->nextpart);
+	 if (part != NULL && part->type == TEXT_STRING) {
+	    char *text = (char *)part->data.string;
+	    passthru = !strcmp(text, "passthru") ? TRUE : FALSE;
+	    other = !strncmp(text, "passthru ", 9) ? TRUE : FALSE;
+	 }
+      }
+      if (!passthru && !other) break;
    }
 
    cmd[0] = Tcl_NewStringObj("xcircuit::action", -1);
    Tcl_IncrRefCount(cmd[0]);
-   if (Tcl_EvalObjv(xcinterp, 2, cmd, TCL_EVAL_GLOBAL) != TCL_OK) {
+   cmd[2] = Tcl_NewIntObj((int)point.x);
+   Tcl_IncrRefCount(cmd[2]);
+   cmd[3] = Tcl_NewIntObj((int)point.y);
+   Tcl_IncrRefCount(cmd[3]);
+   if (Tcl_EvalObjv(xcinterp, 4, cmd, TCL_EVAL_GLOBAL) != TCL_OK) {
       snprintf(_STR2, 250, "%s", Tcl_GetStringResult(xcinterp));
       Wprintf("%s", _STR2);
    }
    Tcl_ResetResult(xcinterp);
-   Tcl_DecrRefCount(cmd[0]);
-   Tcl_DecrRefCount(cmd[1]);
+   for (i = 0; i < 4; i++) Tcl_DecrRefCount(cmd[i]);
 #endif
 }
 
