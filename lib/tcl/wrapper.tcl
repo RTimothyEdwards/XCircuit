@@ -1518,6 +1518,7 @@ proc xcircuit::renewparam {key y args} {
 proc xcircuit::changeparamvalue {key current args} {
 
   .parameter.valedit.entry delete 0 end
+  raise .parameter.vallist
   if {[xcircuit::parameter type $key -forward] == "expression"} {
 
      # Use regexp processing to find if there is some part of the expression
@@ -1590,8 +1591,8 @@ proc xcircuit::updateparams { {mode {substring numeric expression}} } {
       }
    }
 
-   # Ensure that the parvals list is not present
-   if {[select] == 0} { lower .parameter.parvals }
+   # The list of choices belongs to a parameter that may not be shown any more
+   raise .parameter.vallist
 
    # All selections will be lost, so make sure that the value field is clear
    .parameter.valedit.entry delete 0 end
@@ -2400,15 +2401,38 @@ proc xcircuit::getparam {inst key} {
 	 if {[lindex $part 0] == "Text"} {append text [lindex $part 1]}
       }
       set value $text
+   } else {
+      set value [lindex $value 0]
    }
    if {[xcircuit::select] > 0} {xcircuit::deselect}
    return $value
 }
 
 proc xcircuit::setparam {inst key value} {
-   set code [catch {xcircuit::parameter $inst set $key $value -forward} result]
+   set code [catch {
+      if {[xcircuit::parameter $inst type $key -forward] == "expression"} {
+	 set value [xcircuit::choose $key $value [lindex \
+		[xcircuit::parameter $inst get $key -forward -verbatim] 0]]
+      }
+      xcircuit::parameter $inst set $key $value -forward
+   } result]
    if {[xcircuit::select] > 0} {xcircuit::deselect}
    if {$code} {error $result}
+}
+
+# An expression "lindex {A B C} 0" is a choice of some values (see
+# changeparamvalue).  This is the expression for another one of them.  The new
+# value of any other expression is a new expression.
+
+proc xcircuit::choose {key value expression} {
+   if {![regexp {^\s*lindex\s+\{(.*)\}\s+\d+\s*$} $expression all list]} {
+      return $value
+   }
+   set index [lsearch -exact -nocase $list $value]
+   if {$index < 0} {
+      error "\"$key\" must be one of: [join $list {, }]"
+   }
+   return "lindex {$list} $index"
 }
 
 #----------------------------------------------------------------------
@@ -3254,6 +3278,8 @@ proc xcircuit::makemenus {window} {
 	{xcircuit::promptchipload}
    $m add check -label "Simulate with chipmunk" -variable XCOps(chipmunk) \
 	-onvalue true -offvalue false -command {xcircuit::chiptoggle}
+   $m add command -label "Reset chipmunk simulation" -command \
+	{xcircuit::chipreset}
    $m add command -label "New scope" -command \
 	{xcircuit::promptscope xcircuit::newscope}
    $m add command -label "Add traces to scope" -command \

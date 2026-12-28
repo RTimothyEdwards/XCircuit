@@ -16,14 +16,22 @@
 #
 #   the frame		a rectangle, or the bounding box if there is one
 #   SCOPETRACE		one for each trace.  "net" is the name of the net,
-#			"scale" the voltage of one division, and "offset" the
-#			voltage at the height of this part.  "unit" is only
-#			shown, such as "A" for a current.  The trace has the
+#			"scale" the value of one division, and "offset" the
+#			value at the height of this part.  "unit" is only
+#			shown.  If these are "auto", then the unit is that of
+#			the net, and the scale is 5V, or for a current the one
+#			that fits to the first sweep.  The trace has the
 #			color of this part.  It is not shown when the part is
 #			above or below the frame.
 #   SCOPETIME		"time" is the time of one division
 #   SCOPETRIGGER	"state" is 1 while the scope is running.  "mode" is
-#			"continuous", or "single" for one sweep.
+#			  continuous	   one sweep after the other
+#			  single	   one sweep, now
+#			  triggered	   each sweep waits until "net" crosses
+#					   "level" in the direction "edge"
+#			  single triggered the same, but only one sweep
+#			  on reset	   a sweep when the time begins at 0
+#			Without "net", it is the uppermost trace.
 #
 # These are symbols in "scope.lps".  Any other symbol with the same info label
 # can be used.  A division is 64 units, as long as the bars of the symbols.
@@ -44,6 +52,7 @@ namespace eval xcircuit::scopes {
    variable known		;# Description of each scope from "scope list"
    variable parsed		;# What it means
    variable newest {}
+   variable problems {}
    array set recorder {}
    array set sweep {}
    array set traces {}
@@ -53,8 +62,9 @@ namespace eval xcircuit::scopes {
 
 #----------------------------------------------------------------------
 # What the description of a scope means:  a dictionary with the time of a
-# sweep, the mode, the handle of the trigger, if it is on, and a list of the
-# traces {key net color zero unit}
+# sweep, the mode of the recorder, the net, level and edge that start it (if
+# "wait" is 1), the handle of the trigger, if it is on, and a list of traces
+# {key handle net color height offset scale unit}
 #----------------------------------------------------------------------
 
 proc xcircuit::scopes::parse {scope} {
@@ -62,13 +72,14 @@ proc xcircuit::scopes::parse {scope} {
 
    lassign $scope handle name frame parts
    lassign $frame llx lly urx ury
-   set result [dict create span 0 mode repeat trigger {} on 1 \
-		width [expr {$urx - $llx}] traces {}]
+   set result [dict create span 0 mode repeat wait 0 net {} level 2.5 \
+		edge rising trigger {} on 1 width [expr {$urx - $llx}] traces {}]
    set time 1e-3
+   set top {}
    foreach part $parts {
       lassign $part inst x y color text
-      set values [dict create net {} scale 5 offset 0 time 1m state 1 \
-		mode continuous]
+      set values [dict create net {} scale auto unit auto offset 0 time 1m \
+		state 1 mode continuous level 2.5 edge rising]
       set lines [split $text \n]
       foreach line [lrange $lines 1 end] {
 	 set pos [string first = $line]
@@ -80,15 +91,18 @@ proc xcircuit::scopes::parse {scope} {
 	 scope:trace {
 	    if {$y < $lly || $y > $ury} continue
 	    set net [dict get $values net]
-	    set scale [xcircuit::chip::value [dict get $values scale]]
-	    set offset [xcircuit::chip::value [dict get $values offset]]
-	    if {![string is double -strict $scale] || $scale == 0} {
-	       set scale 1.0
+	    if {$top == {} || $y > [lindex $top 0]} {set top [list $y $net]}
+	    set scale [dict get $values scale]
+	    if {$scale != "auto"} {
+	       set scale [xcircuit::chip::value $scale]
+	       if {![string is double -strict $scale] || $scale == 0} {
+		  set scale 1.0
+	       }
 	    }
+	    set offset [xcircuit::chip::value [dict get $values offset]]
 	    if {![string is double -strict $offset]} {set offset 0.0}
-	    set unit [expr {$division / double($scale)}]
-	    dict lappend result traces [list $inst,$net $net $color \
-			[expr {$y - $offset * $unit}] $unit]
+	    dict lappend result traces [list $inst,$net $inst $net $color $y \
+			$offset $scale [dict get $values unit]]
 	 }
 	 scope:time {
 	    set value [xcircuit::chip::value [dict get $values time]]
@@ -99,36 +113,71 @@ proc xcircuit::scopes::parse {scope} {
 	 scope:trigger {
 	    dict set result trigger $inst
 	    dict set result on [expr {[dict get $values state] == 1}]
-	    if {[string match -nocase s* [dict get $values mode]]} {
-	       dict set result mode once
+	    switch -glob -nocase -- [dict get $values mode] {
+	       single* {dict set result mode once}
+	       *reset* {dict set result mode reset}
+	    }
+	    if {[string match -nocase *triggered* [dict get $values mode]]} {
+	       dict set result wait 1
+	    }
+	    dict set result net [dict get $values net]
+	    set level [xcircuit::chip::value [dict get $values level]]
+	    if {[string is double -strict $level]} {
+	       dict set result level $level
+	    }
+	    if {[string match -nocase f* [dict get $values edge]]} {
+	       dict set result edge falling
 	    }
 	 }
       }
+   }
+   if {[dict get $result net] == {}} {
+      dict set result net [lindex $top 1]
    }
    dict set result span [expr {$time * ($urx - $llx) / double($division)}]
    return $result
 }
 
 #----------------------------------------------------------------------
-# Make the recorder the same as the scope, and get the traces from it
+# What the trigger waits for, as text for its symbol
+#----------------------------------------------------------------------
+
+proc xcircuit::triggertext {mode net level edge} {
+   if {![string match -nocase *triggered* $mode]} return
+   return [string trim "$net $edge, $level"]
+}
+
+#----------------------------------------------------------------------
+# Make the recorder the same as the scope
 #----------------------------------------------------------------------
 
 proc xcircuit::scopes::record {handle values} {
    variable recorder
    variable sweep
    variable traces
+   variable problems
    variable ::xcircuit::chip::names
 
    set rec $recorder($handle)
    set old $traces($handle)
    set traces($handle) {}
    foreach trace [dict get $values traces] {
-      lassign $trace key net
+      lassign $trace key inst net color y offset scale unit
       if {![info exists names($net)]} continue
       if {![dict exists $old $key] || [dict get $old $key] != $names($net)} {
 	 chipmunk::record trace $rec $key $names($net)
       }
       dict set traces($handle) $key $names($net)
+
+      # The unit is known when the net is connected
+
+      if {$unit == "auto"} {
+	 set unit [chipmunk::unit $names($net)]
+	 if {$unit == {}} continue
+	 if {$unit == "digital"} {set unit V}
+	 setpart $handle $inst unit $unit
+      }
+      if {$scale == "auto" && $unit != "A"} {setpart $handle $inst scale 5}
    }
    dict for {key net} $old {
       if {![dict exists $traces($handle) $key]} {
@@ -136,22 +185,66 @@ proc xcircuit::scopes::record {handle values} {
       }
    }
    set new [list [dict get $values span] [dict get $values mode]]
+   if {[dict get $values wait]} {
+      set net [dict get $values net]
+      if {[info exists names($net)]} {
+	 lappend new $names($net)
+      } else {
+	 append problems "The trigger needs a net, not \"$net\".  "
+	 lappend new {}
+      }
+      lappend new [dict get $values level] [dict get $values edge]
+   }
    if {$new != $sweep($handle)} {
       chipmunk::record start $rec {*}$new
       set sweep($handle) $new
    }
 }
 
+proc xcircuit::scopes::setpart {handle inst key text} {
+   xcircuit::scope set $handle $inst $key [list [list Text $text]]
+}
+
+#----------------------------------------------------------------------
+# Draw the traces.  "auto" is the scale at which the highest value is up to
+# one division.  It stays the same after the first complete sweep.
+#----------------------------------------------------------------------
+
 proc xcircuit::scopes::draw {handle values} {
    variable recorder
+   variable division
 
    set list {}
    foreach trace [dict get $values traces] {
-      lassign $trace key net color zero unit
-      lappend list [list $color $zero $unit [chipmunk::record get \
-		$recorder($handle) $key [dict get $values width]]]
+      lassign $trace key inst net color y offset scale unit
+      set pieces [chipmunk::record get $recorder($handle) $key \
+		[dict get $values width]]
+      if {$scale == "auto"} {
+	 set scale [fitscale $pieces]
+	 if {$scale == {}} continue
+	 if {$unit != "auto" && [lindex $pieces end end-1] == 1} {
+	    setpart $handle $inst scale [xcircuit::sim::engineering $scale]
+	 }
+      }
+      set unit [expr {$division / double($scale)}]
+      lappend list [list $color [expr {$y - $offset * $unit}] $unit $pieces]
    }
    xcircuit::scope draw $handle $list
+}
+
+proc xcircuit::scopes::fitscale {pieces} {
+   set highest 0
+   foreach piece $pieces {
+      foreach {time value} $piece {
+	 if {abs($value) > $highest} {set highest [expr {abs($value)}]}
+      }
+   }
+   if {$highest < 1e-18} return
+   set power [expr {pow(10, floor(log10($highest)))}]
+   foreach digit {1 2 5 10} {
+      if {$highest <= $digit * $power * 1.05} break
+   }
+   return [expr {$digit * $power}]
 }
 
 #----------------------------------------------------------------------
@@ -188,8 +281,10 @@ proc xcircuit::scopes::update {} {
    variable recorder
    variable known
    variable parsed
+   variable problems
 
    set present {}
+   set problems {}
    foreach scope [xcircuit::scope list] {
       set handle [lindex $scope 0]
       lappend present $handle

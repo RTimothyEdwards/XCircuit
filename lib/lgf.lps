@@ -29,7 +29,7 @@ endgate
 } def
 
 /VDIFF {
-<< /@internal_resistance (50) /@shape_of_waveform (DC) /@value (0)
+<< /@internal_resistance (50) /@shape_of_waveform (DC) (lindex {DC Pulse Sine} 0) pop /@value (0)
 /@initial_voltage (0) /@pulsed_voltage (5) /@delay_time (600u)
 /@rise_time (300u) /@fall_time (300u) /@pulse_width (600u) /@period (2m)
 /@reset_delay (0) /@offset_voltage (2.5) /@amplitude (1) /@frequency (1k)
@@ -73,7 +73,7 @@ endgate
 } def
 
 /IDIFF {
-<< /@crowbar_voltage (100m) /@shape_of_waveform (DC) /@value (1n)
+<< /@crowbar_voltage (100m) /@shape_of_waveform (DC) (lindex {DC Pulse Sine} 0) pop /@value (1n)
 /@initial_current (0) /@pulsed_current (100n) /@delay_time (600u)
 /@rise_time (300u) /@fall_time (300u) /@pulse_width (600u) /@period (2m)
 /@reset_delay (0) /@offset_current (5n) /@amplitude (1n) /@frequency (1k)
@@ -564,7 +564,7 @@ endgate
 } def
 
 /MOSCAP {
-<< /@device_model (default) /@total_capacitance_2 (default)
+<< /@device_model (default) (lindex {default Linear Nonlinear} 0) pop /@total_capacitance_2 (default)
 /@total_capacitance_3 (default) /@vtn (default) /@vtp (default)
 /@kt_qn (default) /@reset_voltage_on_pin (default)
 /@parasitic_capacitance_of_pin (default) >> begingate
@@ -766,7 +766,7 @@ endgate
 
 /MMETER {
 <</value (-) (xcircuit::simmeter {-32 -32}) pop
-/@decimal_digits (3) /@meter_function (Voltage) >> begingate
+/@decimal_digits (3) /@meter_function (Voltage) (lindex {Voltage Current} 0) pop >> begingate
 1 1.00 -24 -24 -8 -8 2 polygon
 0 1.00 -8 -8 -8 8 8 8 8 -8 4 polygon
 0.75 225 -32 -32 arrowhead
@@ -1115,8 +1115,8 @@ pop
 /p_color1 {0.000 0.000 0.000 }
 (xcircuit::light [xcircuit::simlogic {64 -16}])
 pop
-/@timing_mode (Count) /@rate_2 (1) /@rate_3 (1) /@cycle_lag (1)
-/@clock_phases (Two) >> begingate
+/@timing_mode (Count) (lindex {Timed Count Sync} 1) pop /@rate_2 (1) /@rate_3 (1) /@cycle_lag (1)
+/@clock_phases (Two) (lindex {Two Four} 0) pop >> begingate
 0 1.00 -40 -40 -40 40 40 40 40 -40 4 polygon
 1 1.00 40 16 64 16 2 polygon
 1 1.00 40 -16 64 -16 2 polygon

@@ -10,6 +10,7 @@
 #				the gates can not be loaded.
 #   xcircuit::chipstart		Simulate the schematic on this page
 #   xcircuit::chipstop		Stop the simulation
+#   xcircuit::chipreset		Begin again at time 0
 #   xcircuit::chipset <handle> ?<attribute> <value> ...?
 #				Get or set the values of an instance
 #
@@ -32,7 +33,9 @@
 #
 # Values are written as in SPICE (10k, 2Meg, 0.3p).  "default" is the value
 # that chipmunk gives to a new gate, for example from "models.cnf", and "-"
-# is no value.  The symbols in "lgf.lps" have these labels.
+# is no value.  If an attribute has only some possible values, then its
+# parameter should be an expression like "lindex {DC Pulse Sine} 0", from which
+# the parameter window makes a list.  The symbols in "lgf.lps" have these labels.
 #
 # After a change of the schematic, only the differences are sent to the
 # simulator.  All other gates and nets keep their state.
@@ -632,7 +635,7 @@ proc xcircuit::chip::show {} {
    if {$now - $lastnames > 250} {
       set lastnames $now
       message "Simulating:  [xcircuit::sim::engineering [chipmunk::time]]s\
-		$problems"
+		$problems$::xcircuit::scopes::problems"
       xcircuit::refresh all
    }
 }
@@ -724,6 +727,10 @@ proc xcircuit::chipstart {} {
    array unset placed
    chip::sync
    set running 1
+
+   # The scopes must be ready before the first time step
+
+   catch {xcircuit::scopes::update}
    after idle xcircuit::chip::loop
    return
 }
@@ -735,6 +742,15 @@ proc xcircuit::chipstop {} {
    after cancel xcircuit::chip::loop
    xcircuit::netlist glow
    xcircuit::scopes::finish
+   return
+}
+
+# Begin again at time 0
+
+proc xcircuit::chipreset {} {
+   variable chip::running
+
+   if {$running} {chipmunk::reset}
    return
 }
 
@@ -900,7 +916,7 @@ proc xcircuit::chip::setparameter {inst name text} {
 	 Text {append line [lindex $part 1]}
 	 Parameter {
 	    if {[string trim $line] == "$name="} {
-	       xcircuit::parameter $inst set [lindex $part 1] $text -forward
+	       xcircuit::setparam $inst [lindex $part 1] $text
 	       return
 	    }
 	 }
