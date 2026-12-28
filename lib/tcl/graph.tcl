@@ -44,6 +44,8 @@ namespace eval xcircuit::graphs {
    array set files {}
    array set times {}
    array set drawn {}
+   variable original		;# {position attributes} from an xschem file
+   array set original {}
 }
 
 #----------------------------------------------------------------------
@@ -488,7 +490,7 @@ proc xcircuit::graphs::check {} {
    foreach handle [array names drawn] {
       if {$handle in $present} continue
       unset drawn($handle)
-      unset -nocomplain data($handle)
+      unset -nocomplain data($handle) original($handle)
    }
    if {$changed} {xcircuit::scope update}
 }
@@ -956,9 +958,25 @@ proc xcircuit::graphs::import {box attributes colors} {
    return [join $result]
 }
 
-# After the graph is on the page
+# After the graph is on the page.  Remember what it is, to find any changes when
+# the schematic is written again.
 
-proc xcircuit::graphs::imported {handle autoload} {
+proc xcircuit::graphs::imported {handle position autoload} {
+   variable original
+
+   load $handle $autoload
+   catch {set original($handle) [list $position [export $handle]]}
+   return
+}
+
+proc xcircuit::graphs::unchanged {handle position} {
+   variable original
+
+   if {![info exists original($handle)]} {return 0}
+   return [expr {$original($handle) eq [list $position [export $handle]]}]
+}
+
+proc xcircuit::graphs::load {handle autoload} {
    if {$autoload == "autoload"} {
       set scope [find $handle]
       set values [parameters $scope]

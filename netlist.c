@@ -391,6 +391,17 @@ static int find_levels(Boolean up, objectptr **schem, CalllistPtr **calls)
     if (areawin->hierstack == NULL) insts[number++] = areawin->topinstance;
     if (up) number--;
 
+    /* The schematic of a symbol which is not in the netlist is a circuit	*/
+    /* of its own.							*/
+
+    for (j = number - 1; j > 0; j--)
+	if ((insts[j - 1]->style & INST_NONETLIST) && insts[j]->thisobject ==
+			insts[j - 1]->thisobject->symschem) {
+	    number -= j;
+	    memmove(insts, insts + j, number * sizeof(objinstptr));
+	    break;
+	}
+
     *schem = (objectptr *)malloc((number + 1) * sizeof(objectptr));
     *calls = (CalllistPtr *)malloc((number + 1) * sizeof(CalllistPtr));
 
@@ -1539,6 +1550,15 @@ static objectptr ignored_subcircuit(objectptr pschem, genericptr *pgen)
     if (!(thisinst->style & INST_NONETLIST)) return NULL;
     subschem = thisinst->thisobject->symschem;
     if (subschem == NULL || subschem == pschem) return NULL;
+
+    /* A symbol without pins may only be there to open the schematic, which	*/
+    /* is then a circuit of its own.						*/
+
+    for (pgen = thisinst->thisobject->plist; pgen < thisinst->thisobject->plist +
+		thisinst->thisobject->parts; pgen++)
+	if (IS_LABEL(*pgen) && TOLABEL(pgen)->pin == LOCAL) break;
+    if (pgen == thisinst->thisobject->plist + thisinst->thisobject->parts)
+	return NULL;
     return (is_page(subschem) >= 0) ? subschem : NULL;
 }
 

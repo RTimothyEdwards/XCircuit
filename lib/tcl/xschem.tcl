@@ -13,6 +13,7 @@ namespace eval xcircuit::xschem {
    variable child {}		;# Interpreter for xschemrc and tcleval
    variable workdir {}		;# Directory of the schematic
    variable exporting 0		;# Set while writing a file
+   variable reading 0		;# Set while reading a file
    variable launching 0		;# Set while running the command of a launcher
    variable directory {}	;# Of the page for which it was started
 }
@@ -527,6 +528,23 @@ proc xcircuit::xschem::launch {inst} {
 }
 
 #----------------------------------------------------------------------
+# Open the schematic of a symbol which is only there for this purpose
+#----------------------------------------------------------------------
+
+proc xcircuit::xschem::descend {inst} {
+   set name [lindex [xcircuit::instance $inst object] 0]
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   regsub {^.*::} $name {} name
+   foreach page [xcircuit::page list] {
+      if {[lindex [xcircuit::page $page label] 0] eq $name} {
+	 xcircuit::page $page
+	 return
+      }
+   }
+   error "The schematic \"$name\" is not loaded."
+}
+
+#----------------------------------------------------------------------
 # Name of the schematic on this page, without an extension, and its directory
 #----------------------------------------------------------------------
 
@@ -543,6 +561,10 @@ proc xcircuit::xschem::pagename {} {
 
 proc xcircuit::xschem::pagedir {} {
    variable origin
+   variable reading
+   variable workdir
+
+   if {$reading} {return $workdir}
 
    set name [pagename]
    if {[info exists origin([file tail $name])] && [file dirname $name] == "."} {
@@ -551,12 +573,22 @@ proc xcircuit::xschem::pagedir {} {
    return [file dirname [file normalize $name]]
 }
 
-# Get the interpreter ready for a command from this page
+proc xcircuit::xschem::setreading {value} {
+   variable reading
+
+   set reading $value
+   return
+}
+
+# Get the interpreter ready for a command from this page.  While reading a file
+# it is in use already.
 
 proc xcircuit::xschem::prepare {} {
    variable child
    variable directory
+   variable reading
 
+   if {$reading} return
    set dir [pagedir]
    set name [file join $dir [file tail [pagename]].sch]
    if {$child == {} || $directory ne $dir} {

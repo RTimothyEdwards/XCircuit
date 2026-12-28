@@ -1560,8 +1560,13 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 
 	 if (no_update) {
 	    schemtopinst = areawin->topinstance;
-	    for (stack = areawin->stack; stack != NULL; stack = stack->next)
+	    for (stack = areawin->stack; stack != NULL; stack = stack->next) {
+	       /* A circuit of its own (see find_levels()) */
+	       if ((stack->thisinst->style & INST_NONETLIST) &&
+			schemtopinst->thisobject ==
+			stack->thisinst->thisobject->symschem) break;
 	       schemtopinst = stack->thisinst;
+	    }
 	    if ((schemtopinst->thisobject->schemtype != PRIMARY &&
 			schemtopinst->thisobject->schemtype != SECONDARY) ||
 			checkvalid(schemtopinst->thisobject) == -1)
