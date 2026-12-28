@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <math.h>
 
 #ifndef _MSC_VER
@@ -331,7 +332,7 @@ static void free_live(objectptr scope)
 /*----------------------------------------------------------------------*/
 
 static void add_point(livescope *live, Boolean start, int color, float width,
-	int x, int y)
+	u_short style, int x, int y)
 {
    polyptr poly;
    XPoint *last;
@@ -359,8 +360,8 @@ static void add_point(livescope *live, Boolean start, int color, float width,
 	 return;
       }
       corner = *last;
-      add_point(live, TRUE, color, width, corner.x, corner.y);
-      add_point(live, FALSE, color, width, x, y);
+      add_point(live, TRUE, color, width, style, corner.x, corner.y);
+      add_point(live, FALSE, color, width, style, x, y);
       return;
    }
 
@@ -368,7 +369,7 @@ static void add_point(livescope *live, Boolean start, int color, float width,
    poly->type = POLYGON;
    poly->color = color;
    poly->passed = NULL;
-   poly->style = UNCLOSED;
+   poly->style = style;
    poly->width = width;
    poly->cycle = NULL;
    poly->number = 1;
@@ -382,7 +383,8 @@ static void add_point(livescope *live, Boolean start, int color, float width,
 
 /*----------------------------------------------------------------------*/
 /* Set the traces of a scope.  Each trace is a list of the color, the	*/
-/* position of zero, the height of one unit, and the pieces.  A piece	*/
+/* position of zero, the height of one unit, the pieces, and optionally	*/
+/* the line style ("dotted" or "dashed").  A piece			*/
 /* is a list {time value time value ...}, with the time from 0 (left)	*/
 /* to 1 (right).  Whatever is above or below the frame is not shown.	*/
 /*----------------------------------------------------------------------*/
@@ -397,6 +399,7 @@ static int draw_scope(Tcl_Interp *interp, objectptr scope, Tcl_Obj *list)
    int color, result = TCL_OK;
    double zero, unit, t, v, x, y, oldx, oldy, low, high, f, g, ex, ey, clip;
    float width = 1.0;
+   u_short style;
    Boolean start;
 
    free_live(scope);
@@ -418,8 +421,8 @@ static int draw_scope(Tcl_Interp *interp, objectptr scope, Tcl_Obj *list)
    for (i = 0; i < ntraces && result == TCL_OK; i++) {
       if (Tcl_ListObjGetElements(interp, traces[i], &nparts, &trace) != TCL_OK)
 	 return TCL_ERROR;
-      if (nparts != 4) {
-	 Tcl_SetResult(interp, "A trace is {color zero unit pieces}", NULL);
+      if (nparts != 4 && nparts != 5) {
+	 Tcl_SetResult(interp, "A trace is {color zero unit pieces ?style?}", NULL);
 	 return TCL_ERROR;
       }
       if (Tcl_GetIntFromObj(interp, trace[0], &color) != TCL_OK ||
@@ -429,6 +432,11 @@ static int draw_scope(Tcl_Interp *interp, objectptr scope, Tcl_Obj *list)
 		!= TCL_OK)
 	 return TCL_ERROR;
       if (color < DEFAULTCOLOR || color >= number_colors) color = DEFAULTCOLOR;
+      style = UNCLOSED;
+      if (nparts == 5) {
+	 if (!strcmp(Tcl_GetString(trace[4]), "dotted")) style |= DOTTED;
+	 else if (!strcmp(Tcl_GetString(trace[4]), "dashed")) style |= DASHED;
+      }
 
       for (j = 0; j < npieces; j++) {
 	 if (Tcl_ListObjGetElements(interp, pieces[j], &ndata, &data) != TCL_OK)
@@ -457,12 +465,12 @@ static int draw_scope(Tcl_Interp *interp, objectptr scope, Tcl_Obj *list)
 		  if (start || f > 0.0) {
 		     ex = oldx + f * (x - oldx);
 		     ey = oldy + f * (y - oldy);
-		     add_point(live, TRUE, color, width, (int)floor(ex + 0.5),
+		     add_point(live, TRUE, color, width, style, (int)floor(ex + 0.5),
 				(int)floor(ey + 0.5));
 		  }
 		  ex = oldx + g * (x - oldx);
 		  ey = oldy + g * (y - oldy);
-		  add_point(live, FALSE, color, width, (int)floor(ex + 0.5),
+		  add_point(live, FALSE, color, width, style, (int)floor(ex + 0.5),
 				(int)floor(ey + 0.5));
 		  start = (g < 1.0) ? TRUE : FALSE;
 	       }
@@ -539,6 +547,17 @@ static objectptr selected_object(XCWindowData *window)
    if (window->hierstack != NULL)
       return window->hierstack->thisinst->thisobject;
    return (window->topinstance == NULL) ? NULL : window->topinstance->thisobject;
+}
+
+/* Many changes in a row count as one, which is after the last of them */
+
+static int batch = 0;
+static objectptr batched = NULL;
+
+static void count_change(objectptr scope)
+{
+   if (batch > 0) batched = scope;
+   else incr_changes(scope);
 }
 
 static genericptr **begin_change(objectptr scope)
@@ -633,7 +652,7 @@ static void end_change(objectptr scope, genericptr **saved)
    free(saved);
 
    scope_bounds(scope);
-   incr_changes(scope);
+   count_change(scope);
    for (win = xobjs.windowlist; win != NULL; win = win->next)
       win->redraw_needed = True;
 }
@@ -727,15 +746,19 @@ static Boolean freeze_scope(objectptr scope)
 
 /*----------------------------------------------------------------------*/
 /* Make an object for a new scope, with nothing but the frame.  It goes	*/
-/* to the user library.  The name is changed if it exists already.	*/
+/* to the user library.  The number at the end of its name is the first	*/
+/* one that is not in use.						*/
 /*----------------------------------------------------------------------*/
 
 static objectptr new_scope(char *name, int width, int height)
 {
    int libnum = USERLIB - LIBRARY;
    Library *lib = xobjs.userlibs + libnum;
-   objectptr scope;
+   objectptr scope, other;
    polyptr *frame;
+   char *colon;
+   int i, j, length, number;
+   Boolean used;
    oparamptr ops;
    Tcl_Obj *value;
 
@@ -765,7 +788,23 @@ static objectptr new_scope(char *name, int width, int height)
    SetParameterValue(xcinterp, ops, value);
    Tcl_DecrRefCount(value);
 
-   snprintf(scope->name, 79, "%s", name);
+   /* Count up until there is no object with this name */
+
+   length = strlen(name);
+   while (length > 0 && isdigit(name[length - 1])) length--;
+   length = min(length, 60);
+   number = 0;
+   do {
+      snprintf(scope->name, 79, "%.*s%d", length, name, ++number);
+      used = FALSE;
+      for (i = 0; i < xobjs.numlibs && !used; i++)
+	 for (j = 0; j < xobjs.userlibs[i].number && !used; j++) {
+	    other = xobjs.userlibs[i].library[j];
+	    colon = strstr(other->name, "::");
+	    if (other != scope && !strcmp(scope->name,
+			(colon == NULL) ? other->name : colon + 2)) used = TRUE;
+	 }
+   } while (used);
    checkname(scope);
    scope->schemtype = NONETWORK;
    scope->hidden = False;
@@ -780,7 +819,7 @@ static objectptr new_scope(char *name, int width, int height)
 /*----------------------------------------------------------------------*/
 
 static int add_part(Tcl_Interp *interp, objectptr scope, char *name,
-	XPoint *position, int color)
+	XPoint *position, int color, double scale)
 {
    genericptr **saved;
    objectptr symbol;
@@ -798,11 +837,52 @@ static int add_part(Tcl_Interp *interp, objectptr scope, char *name,
    NEW_OBJINST(newinst, scope);
    instancedefaults(*newinst, symbol, position->x, position->y);
    (*newinst)->color = color;
+   (*newinst)->scale = scale;
    calcbboxinst(*newinst);
    end_change(scope, saved);
 
    /* The last one, because end_change() may run other Tcl commands */
    Tcl_SetObjResult(interp, Tcl_NewHandleObj(scope->plist[scope->parts - 1]));
+   return TCL_OK;
+}
+
+/*----------------------------------------------------------------------*/
+/* Draw a rectangle around a scope.  It is not closed, so that it is not */
+/* used as the frame.							*/
+/*----------------------------------------------------------------------*/
+
+static int add_box(Tcl_Interp *interp, objectptr scope, Tcl_Obj *corners, int color)
+{
+   genericptr **saved;
+   Tcl_Obj **corner;
+   Tcl_Size number;
+   XPoint a, b;
+   polyptr *box;
+   int i;
+
+   if (Tcl_ListObjGetElements(interp, corners, &number, &corner) != TCL_OK)
+      return TCL_ERROR;
+   if (number != 2) {
+      Tcl_SetResult(interp, "A box is a list of two positions", NULL);
+      return TCL_ERROR;
+   }
+   if (GetPositionFromList(interp, corner[0], &a) != TCL_OK ||
+		GetPositionFromList(interp, corner[1], &b) != TCL_OK)
+      return TCL_ERROR;
+   if ((saved = begin_change(scope)) == NULL) {
+      Tcl_SetResult(interp, "The scope is being edited", NULL);
+      return TCL_ERROR;
+   }
+   NEW_POLY(box, scope);
+   polydefaults(*box, 5, 0, 0);
+   (*box)->style = UNCLOSED;
+   (*box)->color = color;
+   (*box)->width = 1.0;
+   for (i = 0; i < 5; i++) {
+      (*box)->points[i].x = (i == 1 || i == 2) ? b.x : a.x;
+      (*box)->points[i].y = (i == 2 || i == 3) ? b.y : a.y;
+   }
+   end_change(scope, saved);
    return TCL_OK;
 }
 
@@ -889,7 +969,7 @@ static void scope_changed(objectptr scope, Boolean save)
 {
    XCWindowData *win;
 
-   if (save) incr_changes(scope);
+   if (save) count_change(scope);
    for (win = xobjs.windowlist; win != NULL; win = win->next)
       win->redraw_needed = True;
 }
@@ -1053,25 +1133,32 @@ static Boolean trace_height(objectptr scope, int color, int x, double *height)
 }
 
 /*----------------------------------------------------------------------*/
-/* Set a parameter of a part of a scope					*/
+/* Set a parameter of a part of a scope.  For an expression, the value is */
+/* a new expression.							*/
 /*----------------------------------------------------------------------*/
 
 static int set_part(Tcl_Interp *interp, objectptr scope, objinstptr inst,
 	char *key, Tcl_Obj *value, Boolean save)
 {
-   oparamptr ops;
+   oparamptr ops, newops;
    BBox before;
    int result;
 
    ops = match_param(inst->thisobject, key);
-   if (ops == NULL || ops->type == XC_EXPR) {
-      Tcl_SetResult(interp, (ops == NULL) ? "No such parameter" :
-		"The parameter is an expression.  Use xcircuit::setparam.",
-		NULL);
+   if (ops == NULL) {
+      Tcl_SetResult(interp, "No such parameter", NULL);
       return TCL_ERROR;
    }
    before = inst->bbox;
    copyparams(inst, inst);
+   if (match_instance_param(inst, key) == NULL && ops->type == XC_EXPR) {
+      newops = make_new_parameter(key);
+      newops->type = XC_EXPR;
+      newops->which = ops->which;
+      newops->parameter.expr = NULL;
+      newops->next = inst->params;
+      inst->params = newops;
+   }
    ops = match_instance_param(inst, key);
    result = SetParameterValue(interp, ops, value);
    resolveparams(inst);
@@ -1088,14 +1175,15 @@ static int set_part(Tcl_Interp *interp, objectptr scope, objinstptr inst,
 int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
 	int objc, Tcl_Obj *const objv[])
 {
-   static char *subCmds[] = {"add", "circuit", "drag", "draw", "freeze",
+   static char *subCmds[] = {"add", "batch", "box", "circuit", "drag", "draw", "freeze",
 	"height", "list", "move", "new", "place", "remove", "set", "show",
 	"thaw", "update", NULL};
-   enum SubIdx {AddIdx, CircuitIdx, DragIdx, DrawIdx, FreezeIdx, HeightIdx,
+   enum SubIdx {AddIdx, BatchIdx, BoxIdx, CircuitIdx, DragIdx, DrawIdx, FreezeIdx, HeightIdx,
 	ListIdx, MoveIdx, NewIdx, PlaceIdx, RemoveIdx, SetIdx, ShowIdx, ThawIdx,
 	UpdateIdx};
-   static int least[] = {5, 2, 5, 4, 3, 5, 2, 5, 5, 3, 4, 6, 6, 3, 2};
-   static char *usage[] = {"scope symbol position ?color?", "",
+   static int least[] = {5, 3, 5, 2, 5, 4, 3, 5, 2, 5, 5, 3, 4, 6, 6, 3, 2};
+   static char *usage[] = {"scope symbol position ?color? ?scale?", "script",
+	"scope {position position} color", "",
 	"scope part x|y",
 	"scope {{color zero unit {{time value ...} ...}} ...}", "scope",
 	"scope color x", "", "scope part position ?color?", "name width height",
@@ -1105,7 +1193,7 @@ int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
    objectptr scope;
    objinstptr part;
    livescope *live, *next;
-   double level;
+   double level = 1.0;
    XPoint position;
    Boolean done;
    Tcl_Obj *list;
@@ -1119,7 +1207,8 @@ int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
 		0, &idx) != TCL_OK)
       return TCL_ERROR;
    if (objc != least[idx] &&
-		!((idx == AddIdx || idx == MoveIdx) && objc == 6)) {
+		!((idx == AddIdx || idx == MoveIdx) && objc == 6) &&
+		!(idx == AddIdx && objc == 7)) {
       Tcl_WrongNumArgs(interp, 2, objv, usage[idx]);
       return TCL_ERROR;
    }
@@ -1151,6 +1240,20 @@ int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
 	 Tcl_SetObjResult(interp, list);
 	 return TCL_OK;
 
+      case BatchIdx:
+	 batch++;
+	 width = Tcl_EvalObjEx(interp, objv[2], 0);
+	 if (--batch == 0 && batched != NULL) {
+	    scope = batched;
+	    batched = NULL;
+	    list = Tcl_GetObjResult(interp);	/* This may run Tcl commands */
+	    Tcl_IncrRefCount(list);
+	    incr_changes(scope);
+	    if (width == TCL_OK) Tcl_SetObjResult(interp, list);
+	    Tcl_DecrRefCount(list);
+	 }
+	 return width;
+
       case CircuitIdx:
 	 Tcl_SetObjResult(interp, Tcl_NewBooleanObj(has_circuit()));
 	 return TCL_OK;
@@ -1162,17 +1265,28 @@ int xctcl_scope(ClientData clientData, Tcl_Interp *interp,
       case AddIdx:
 	 if (get_scope(interp, objv[2], &scope) != TCL_OK) return TCL_ERROR;
 	 if (GetPositionFromList(interp, objv[4], &position) != TCL_OK ||
-		(objc == 6 &&
-		Tcl_GetIntFromObj(interp, objv[5], &color) != TCL_OK))
+		(objc >= 6 &&
+		Tcl_GetIntFromObj(interp, objv[5], &color) != TCL_OK) ||
+		(objc == 7 &&
+		Tcl_GetDoubleFromObj(interp, objv[6], &level) != TCL_OK))
 	    return TCL_ERROR;
+	 if (level < 0.01 || level > 100.0) {
+	    Tcl_SetResult(interp, "The scale must be from 0.01 to 100", NULL);
+	    return TCL_ERROR;
+	 }
 	 return add_part(interp, scope, Tcl_GetString(objv[3]), &position,
-		color);
+		color, level);
    }
 
    if (get_scope(interp, objv[2], &scope) != TCL_OK) return TCL_ERROR;
    switch (idx) {
       case DrawIdx:
 	 return draw_scope(interp, scope, objv[3]);
+
+      case BoxIdx:
+	 if (Tcl_GetIntFromObj(interp, objv[4], &color) != TCL_OK)
+	    return TCL_ERROR;
+	 return add_box(interp, scope, objv[3], color);
 
       case PlaceIdx:
 	 return place_scope(interp, scope);

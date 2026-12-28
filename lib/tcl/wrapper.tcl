@@ -2502,6 +2502,7 @@ proc xcircuit::getparam {inst key} {
       set text {}
       foreach part [lindex $value 0] {
 	 if {[lindex $part 0] == "Text"} {append text [lindex $part 1]}
+	 if {[lindex $part 0] == "Return"} {append text "\n"}
       }
       set value $text
    } else {
@@ -2784,6 +2785,10 @@ proc xcircuit::makesimulationmenu {window} {
       $m add check -label "Show ngspice output" -variable XCOps(simwindow) \
 	-onvalue true -offvalue false -command {xcircuit::sim::showwindow}
       $m add command -label "Clear simulation values" -command {xcircuit::simclear}
+      $m add separator
+      $m add command -label "New graph" -command {xcircuit::promptgraph}
+      $m add command -label "Load raw file into graphs" -command \
+	{xcircuit::promptloadraw}
    }
    if {[llength $simulators] > 1} {$m add separator}
    if {"chipmunk" in $simulators} {

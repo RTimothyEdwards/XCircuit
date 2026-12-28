@@ -90,6 +90,17 @@ namespace eval xcircuit::scopes {
 # the table {-y handle x color}, and the frame
 #----------------------------------------------------------------------
 
+proc xcircuit::scopes::fields {text} {
+   set values {}
+   foreach line [lrange [split $text \n] 1 end] {
+      set pos [string first = $line]
+      if {$pos < 1} continue
+      dict set values [string trim [string range $line 0 $pos-1]] \
+		[string trim [string range $line $pos+1 end]]
+   }
+   return $values
+}
+
 proc xcircuit::scopes::parse {scope} {
    variable division
 
@@ -100,18 +111,20 @@ proc xcircuit::scopes::parse {scope} {
 		bars {} levels {} rows {} frame $frame]
    set time 1e-3
    set top {}
+   set nodes {}
    foreach part $parts {
       lassign $part inst x y color text
-      set values [dict create net {} scale auto unit auto offset 0 time 1m \
-		state 1 mode continuous level 2.5 edge rising name {}]
-      set lines [split $text \n]
-      foreach line [lrange $lines 1 end] {
-	 set pos [string first = $line]
-	 if {$pos < 1} continue
-	 dict set values [string trim [string range $line 0 $pos-1]] \
-		[string trim [string range $line $pos+1 end]]
-      }
-      switch -- [string trim [lindex $lines 0]] {
+      set values [dict merge [dict create net {} scale auto unit auto offset 0 \
+		time 1m state 1 mode continuous level 2.5 edge rising name {}] \
+		[fields $text]]
+      switch -- [string trim [lindex [split $text \n] 0]] {
+	 scope:graph {
+	    set graph $values
+	    set axes $inst
+	 }
+	 scope:node {
+	    lappend nodes [list $inst $x $y $color [dict get $values net]]
+	 }
 	 scope:trace {
 	    if {$y < $lly || $y > $ury} continue
 	    set net [dict get $values net]
@@ -171,6 +184,9 @@ proc xcircuit::scopes::parse {scope} {
    }
    dict set result rows [lsort -integer -index 0 [dict get $result rows]]
    dict set result span [expr {$time * ($urx - $llx) / double($division)}]
+   if {[info exists graph]} {
+      return [xcircuit::graphs::complete $handle $result $graph $axes $nodes]
+   }
    return $result
 }
 
@@ -370,6 +386,7 @@ proc xcircuit::scopes::update {} {
    set present {}
    set problems {}
    foreach scope [xcircuit::scope list] {
+      if {[xcircuit::graphs::isgraph $scope]} continue
       set handle [lindex $scope 0]
       lappend present $handle
       if {![info exists known($handle)] || $known($handle) ne $scope} {
@@ -620,10 +637,10 @@ proc xcircuit::scopes::dragged {end} {
 
 # A new part, for which nothing is shown yet
 
-proc xcircuit::scopes::newpart {handle symbol position {color -1}} {
+proc xcircuit::scopes::newpart {handle symbol position {color -1} {scale 1}} {
    variable shown
 
-   set inst [xcircuit::scope add $handle $symbol $position $color]
+   set inst [xcircuit::scope add $handle $symbol $position $color $scale]
    array unset shown $inst,*
    return $inst
 }
@@ -659,7 +676,7 @@ proc xcircuit::scopes::timebars {handle values} {
    }
    set name [expr {[lindex $bars 0 0] == "A" ? "B" : "A"}]
    set x [expr {$left + ($right - $left) * ($name == "A" ? 1 : 2) / 3}]
-   set bar [newpart $handle SCOPEBAR [list $x $top]]
+   set bar [newpart $handle SCOPEBAR [list $x $top] -1 [partsize $values]]
    setpart $handle $bar name $name
    return [incr count]
 }
@@ -679,10 +696,12 @@ proc xcircuit::scopes::levelbars {handle values trace} {
    set y [expr {$name == 1 ? $height + 64 : $height}]
    set range [range $handle $values $trace]
    if {$range != {} && $scale != "auto"} {
-      set y [expr {round([toheight $trace [lindex $range $name-1]])}]
+      set y [expr {round([toheight $trace [lindex $range $name-1] \
+		[islog $values]])}]
    }
    set y [expr {max($bottom, min($top, $y))}]
-   set bar [newpart $handle SCOPELEVEL [list $right $y] $color]
+   set bar [newpart $handle SCOPELEVEL [list $right $y] $color \
+		[partsize $values]]
    setpart $handle $bar name $name
    setpart $handle $bar net $net
 }
@@ -695,6 +714,9 @@ proc xcircuit::scopes::range {handle values trace} {
 
    lassign [dict get $values frame] left bottom right top
    set list {}
+   if {[dict exists $values graph]} {
+      set list [xcircuit::graphs::range $handle $values $trace]
+   }
    foreach array {recorder stopped} {
       if {[info exists ${array}($handle)] && $list == {}} {
 	 catch {
@@ -730,6 +752,11 @@ proc xcircuit::scopes::valueat {handle values trace x} {
    lassign $trace key inst net color height offset scale unit
    lassign [dict get $values frame] left bottom right top
    set position [expr {($x - $left) / double($right - $left)}]
+   if {[dict exists $values graph]} {
+      set value [xcircuit::graphs::valueat $handle $values $trace $x]
+      if {$value == "none"} return
+      if {$value != {}} {return $value}
+   }
    foreach list {recorder stopped} {
       if {[info exists ${list}($handle)]} {
 	 if {![catch {chipmunk::record value [set ${list}($handle)] $key \
@@ -738,20 +765,29 @@ proc xcircuit::scopes::valueat {handle values trace x} {
    }
    set y [xcircuit::scope height $handle $color $x]
    if {$y == {} || $scale == "auto"} return
-   return [tovalue $trace $y]
+   return [tovalue $trace $y [islog $values]]
 }
 
-proc xcircuit::scopes::tovalue {trace y} {
+proc xcircuit::scopes::tovalue {trace y {log 0}} {
    variable division
 
    lassign $trace key inst net color height offset scale unit
-   return [expr {$offset + ($y - $height) * $scale / double($division)}]
+   set value [expr {$offset + ($y - $height) * $scale / double($division)}]
+   return [expr {$log ? pow(10, $value) : $value}]
 }
 
-proc xcircuit::scopes::toheight {trace value} {
+# Only graphs can have a logarithmic axis
+
+proc xcircuit::scopes::islog {values} {
+   return [expr {[dict exists $values graph] && [dict get $values graph logy] &&
+		![dict get $values graph digital]}]
+}
+
+proc xcircuit::scopes::toheight {trace value {log 0}} {
    variable division
 
    lassign $trace key inst net color height offset scale unit
+   if {$log} {set value [expr {log10(max($value, 1e-35))}]}
    return [expr {$height + ($value - $offset) * $division / double($scale)}]
 }
 
@@ -779,6 +815,7 @@ proc xcircuit::scopes::showtable {handle values} {
    lassign [dict get $values frame] left bottom right top
    set bars [lrange [dict get $values bars] 0 1]
    set levels [dict get $values levels]
+   set size [partsize $values]
    set table {}
 
    # The bars are as long as the frame, and at its edge
@@ -786,34 +823,44 @@ proc xcircuit::scopes::showtable {handle values} {
    foreach bar [dict get $values bars] {
       lassign $bar name inst x y
       if {$y != $top} {xcircuit::scope move $handle $inst [list $x $top]}
-      shownumber $handle $inst p_yps [expr {$bottom - $top}]
+      shownumber $handle $inst p_yps [expr {round(($bottom - $top) / $size)}]
    }
    foreach bar [dict get $values levels] {
       lassign $bar name inst x y
       if {$x != $right} {xcircuit::scope move $handle $inst [list $right $y]}
-      shownumber $handle $inst p_xps [expr {$left - $right}]
+      shownumber $handle $inst p_xps [expr {round(($left - $right) / $size)}]
    }
    if {$bars != {}} {
       set names {}
       set times {}
+      set axis Time
+      set second s
+      if {[dict exists $values graph]} {
+	 lassign [xcircuit::graphs::axis $values] axis second
+	 if {[string length $axis] > 9} {set axis Sweep}
+      }
       foreach bar $bars {
 	 lassign $bar name inst x
 	 lappend names $name
-	 lappend times [expr {($x - $left) * [dict get $values span] /
+	 if {[dict exists $values graph]} {
+	    lappend times [xcircuit::graphs::axisvalue $values $x]
+	 } else {
+	    lappend times [expr {($x - $left) * [dict get $values span] /
 			double($right - $left)}]
+	 }
       }
       set difference {}
       if {[llength $bars] == 2} {
 	 lappend names [lindex $names 1]-[lindex $names 0]
 	 set time [expr {[lindex $times 1] - [lindex $times 0]}]
-	 set difference [quantity $time s]
-	 if {$time != 0} {
+	 set difference [quantity $time $second]
+	 if {$time != 0 && $second == "s"} {
 	    append difference " ([quantity [expr {abs(1.0 / $time)}] Hz])"
 	 }
       }
       lappend table [list -1 {} {*}$names]
-      lappend table [list -1 Time [quantity [lindex $times 0] s] \
-		[quantity [lindex $times 1] s] $difference]
+      lappend table [list -1 $axis [quantity [lindex $times 0] $second] \
+		[quantity [lindex $times 1] $second] $difference]
       foreach trace [dict get $values traces] {
 	 lassign $trace key inst net color height offset scale unit
 	 set measured {}
@@ -825,7 +872,7 @@ proc xcircuit::scopes::showtable {handle values} {
 	 if {$a != {} && $b != {}} {
 	    set difference [quantity [expr {$b - $a}] $unit]
 	 }
-	 lappend table [list $color $net [quantity $a $unit] \
+	 lappend table [list $color [shortname $values $net] [quantity $a $unit] \
 		[quantity $b $unit] $difference]
       }
    }
@@ -848,7 +895,9 @@ proc xcircuit::scopes::showtable {handle values} {
 	    xcircuit::scope move $handle $part [list $x $y] $color
 	 }
 	 set value {}
-	 if {$scale != "auto"} {set value [tovalue $trace $y]}
+	 if {$scale != "auto"} {
+	    set value [tovalue $trace $y [islog $values]]
+	 }
 	 show $handle $part _value [quantity $value $unit]
 	 lappend measured $value
       }
@@ -856,7 +905,7 @@ proc xcircuit::scopes::showtable {handle values} {
       show $handle $inst _levels [llength $measured]
       if {[llength $measured] != 2 || {} in $measured} continue
       lassign $measured a b
-      lappend differences [list $color $net [quantity $a $unit] \
+      lappend differences [list $color [shortname $values $net] [quantity $a $unit] \
 		[quantity $b $unit] [quantity [expr {$a - $b}] $unit]]
    }
    foreach bar $levels {xcircuit::scope remove $handle [lindex $bar 1]}
@@ -866,11 +915,34 @@ proc xcircuit::scopes::showtable {handle values} {
    showrows $handle $values $table
 }
 
+# The scale of bars and text, which is 1 for a scope
+
+proc xcircuit::scopes::partsize {values} {
+   if {![dict exists $values graph]} {return 1.0}
+   lassign [dict get $values frame] left bottom right top
+   return [xcircuit::graphs::textsize [dict get $values graph] \
+		[expr {$right - $left}] [expr {$top - $bottom}]]
+}
+
+proc xcircuit::scopes::shortname {values net} {
+   if {![dict exists $values graph]} {return $net}
+   return [dict get [xcircuit::graphs::parsenode $net] name]
+}
+
 # Make as many rows as there are in the table, and set their text
 
 proc xcircuit::scopes::showrows {handle values table} {
-   lassign [dict get $values frame] left bottom
+   lassign [dict get $values frame] left bottom right top
    set rows [dict get $values rows]
+   set size [partsize $values]
+   set start [list $left [expr {$bottom - 130}]]
+   if {[dict exists $values graph]} {
+
+      # There can be something below a graph, so it is inside of the frame
+
+      set start [list [expr {round($left + 12 * $size)}] \
+		[expr {round($top - 24 * $size)}]]
+   }
    while {[llength $rows] > [llength $table]} {
       xcircuit::scope remove $handle [lindex $rows end 1]
       set rows [lrange $rows 0 end-1]
@@ -886,12 +958,11 @@ proc xcircuit::scopes::showrows {handle values table} {
 	 }
       } else {
 	 if {[info exists y]} {
-	    incr y -26
+	    set y [expr {round($y - ($size == 1 ? 26 : 30 * $size))}]
 	 } else {
-	    set x $left
-	    set y [expr {$bottom - 130}]
+	    lassign $start x y
 	 }
-	 set inst [newpart $handle SCOPEROW [list $x $y] $color]
+	 set inst [newpart $handle SCOPEROW [list $x $y] $color $size]
       }
       foreach key {name a b difference} {show $handle $inst _$key [set $key]}
    }
@@ -961,6 +1032,11 @@ proc xcircuit::addtraces {nets {scope {}} {y {}}} {
 
    set list [xcircuit::scope list]
    if {$scope == {}} {set scope [scopes::find]}
+   foreach one $list {
+      if {[lindex $one 0] == $scope && [graphs::isgraph $one]} {
+	 return [graphs::addtraces $one $nets]
+      }
+   }
    set height [expr {14 * $division}]
    set bottom 0
    set number 0

@@ -1,0 +1,74 @@
+%! PostScript set of library objects for XCircuit
+%  Version: 3.2
+%  Library name is: graph
+%  Author: R. Timothy Edwards <tim@opencircuitdesign.com>
+%
+
+% The parts of a graph of simulation results.  See lib/tcl/graph.tcl.
+
+% XCircuitLib library objects
+/GRAPHAXES {
+<< /@x1 (auto) /@x2 (auto) /@y1 (auto) /@y2 (auto) /@divx (5) /@divy (5)
+/@subdivx (0) /@subdivy (0) /@logx (0) (lindex {0 1} 0) pop
+/@logy (0) (lindex {0 1} 0) pop /@unitx () /@unity () /@sweep ()
+/@rawfile () /@sim_type () /@dataset (-1)
+/@mode (Line) (lindex {Line HistoV HistoH} 0) pop
+/@rainbow (0) (lindex {0 1} 0) pop /@digital (0) (lindex {0 1} 0) pop
+/@ypos1 (0) /@ypos2 (2) /@_extra () /@_text ()
+/@_watch () (xcircuit::graphs::watch) pop
+/@action (xcircuit::editparams %h) >> begingate
+mark @_text @_watch {/Times-Roman cf} ctmk 0 0 1.00 0 0 label
+0.180 0.545 0.341 scb
+mark @_extra (_extra=) {CR} @ypos2 (ypos2=) {CR} @ypos1 (ypos1=) {CR}
+@digital (digital=) {CR} @rainbow (rainbow=) {CR} @mode (mode=) {CR}
+@dataset (dataset=) {CR} @sim_type (sim_type=) {CR} @rawfile (rawfile=) {CR}
+@sweep (sweep=) {CR} @unity (unity=) {CR} @unitx (unitx=) {CR}
+@logy (logy=) {CR} @logx (logx=) {CR} @subdivy (subdivy=) {CR}
+@subdivx (subdivx=) {CR} @divy (divy=) {CR} @divx (divx=) {CR}
+@y2 (y2=) {CR} @y1 (y1=) {CR} @x2 (x2=) {CR} @x1 (x1=) {CR} (scope:graph)
+{/Times-Roman cf} ctmk 12 0 1.00 -40 0 infolabel
+endgate
+} def
+
+/GRAPHNODE {
+<</p_color {0.000 0.000 0.000 }
+(xcircuit::light [expr {@_levels != 0}])
+pop /@net (net) /@_name () /@_levels (0)
+/@action (xcircuit::graphclick %h %x %y) >> begingate
+p_color scb
+241 1.00 10 12 7 0.00 360.00 xcarc
+sce
+1 1.00 10 12 7 0.00 360.00 xcarc
+mark @_name {/Times-Roman cf} ctmk 0 0 1.00 24 0 label
+0.180 0.545 0.341 scb
+mark @net (net=) {CR} (scope:node) {/Times-Roman cf} ctmk 12 0 1.00
+0 -20 infolabel
+endgate
+} def
+
+/GRAPHXTICK {
+<< /@_text () >> begingate
+mark @_text {/Times-Roman cf} ctmk 13 0 1.00 0 0 label
+0.180 0.545 0.341 scb
+(scope:tick) {/Times-Roman cf} 2 13 0 1.00 0 -50 infolabel
+endgate
+} def
+
+/GRAPHYTICK {
+<< /@_text () >> begingate
+mark @_text {/Times-Roman cf} ctmk 7 0 1.00 0 0 label
+0.180 0.545 0.341 scb
+(scope:tick) {/Times-Roman cf} 2 7 0 1.00 -100 0 infolabel
+endgate
+} def
+
+/GRAPHBUS {
+<< /@_text () >> begingate
+mark @_text {/Times-Roman cf} ctmk 5 0 1.00 0 0 label
+0.180 0.545 0.341 scb
+(scope:tick) {/Times-Roman cf} 2 5 0 1.00 0 50 infolabel
+endgate
+} def
+
+
+% EndLib

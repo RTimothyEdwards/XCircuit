@@ -29,6 +29,10 @@
 #include <unistd.h>
 #endif
 
+#ifndef TCL_SIZE_MAX
+typedef int Tcl_Size;
+#endif
+
 #include "xcircuit.h"
 #include "colordefs.h"
 #include "prototypes.h"
@@ -271,15 +275,16 @@ static void add_attrib(char **text, char *key, char *value)
 /* NULL if there was an error or the result is an empty string.		*/
 /*----------------------------------------------------------------------*/
 
-static char *call_tcl(char *proc, char *arg1, char *arg2)
+static char *call_tcl3(char *proc, char *arg1, char *arg2, char *arg3)
 {
-    Tcl_Obj *objv[3];
+    Tcl_Obj *objv[4];
     char *result = NULL;
     int i, objc = 0;
 
     objv[objc++] = Tcl_NewStringObj(proc, -1);
     if (arg1 != NULL) objv[objc++] = Tcl_NewStringObj(arg1, -1);
     if (arg2 != NULL) objv[objc++] = Tcl_NewStringObj(arg2, -1);
+    if (arg3 != NULL) objv[objc++] = Tcl_NewStringObj(arg3, -1);
     for (i = 0; i < objc; i++) Tcl_IncrRefCount(objv[i]);
 
     if (Tcl_EvalObjv(xcinterp, objc, objv, TCL_EVAL_GLOBAL) != TCL_OK)
@@ -290,6 +295,11 @@ static char *call_tcl(char *proc, char *arg1, char *arg2)
     for (i = 0; i < objc; i++) Tcl_DecrRefCount(objv[i]);
     Tcl_ResetResult(xcinterp);
     return result;
+}
+
+static char *call_tcl(char *proc, char *arg1, char *arg2)
+{
+    return call_tcl3(proc, arg1, arg2, NULL);
 }
 
 /* Return a copy of an attribute value, after evaluating any Tcl */
@@ -1205,6 +1215,65 @@ static void draw_segments(objectptr obj, segment *seg, int number, Boolean in_pa
     free(points);
 }
 
+/* A graph of simulation results becomes an object (see lib/tcl/graph.tcl) */
+
+static Boolean draw_graph(objectptr obj, record *rec, double dx, double dy)
+{
+    objinstptr *newinst;
+    attrib *attr;
+    Tcl_Obj *box, *list, *colors;
+    unsigned long handle;
+    char *result, *value, *end, autoload[10];
+    int x, y, n, number;
+    Boolean okay = FALSE;
+
+    box = Tcl_NewListObj(0, NULL);
+    Tcl_ListObjAppendElement(NULL, box,
+	Tcl_NewIntObj(to_xc(min(rec->v[0], rec->v[2]) + dx)));
+    Tcl_ListObjAppendElement(NULL, box,
+	Tcl_NewIntObj(to_xc(-max(rec->v[1], rec->v[3]) + dy)));
+    Tcl_ListObjAppendElement(NULL, box,
+	Tcl_NewIntObj(to_xc(max(rec->v[0], rec->v[2]) + dx)));
+    Tcl_ListObjAppendElement(NULL, box,
+	Tcl_NewIntObj(to_xc(-min(rec->v[1], rec->v[3]) + dy)));
+    list = Tcl_NewListObj(0, NULL);
+    colors = Tcl_NewListObj(0, NULL);
+    for (attr = rec->attr; attr != NULL; attr = attr->next) {
+	Tcl_ListObjAppendElement(NULL, list, Tcl_NewStringObj(attr->key, -1));
+	value = attr->value;
+	Tcl_ListObjAppendElement(NULL, list, Tcl_NewStringObj(value, -1));
+	if (!strcmp(attr->key, "color"))
+	    for (end = value; (n = strtol(end, &result, 10)), result != end;
+			end = result)
+		Tcl_ListObjAppendElement(NULL, colors,
+			Tcl_NewIntObj(layer_color(n)));
+    }
+    Tcl_IncrRefCount(box);
+    Tcl_IncrRefCount(list);
+    Tcl_IncrRefCount(colors);
+    result = call_tcl3("xcircuit::graphs::import", Tcl_GetString(box),
+		Tcl_GetString(list), Tcl_GetString(colors));
+    Tcl_DecrRefCount(box);
+    Tcl_DecrRefCount(list);
+    Tcl_DecrRefCount(colors);
+    if (result == NULL) return FALSE;
+
+    *autoload = '\0';
+    number = sscanf(result, "H%lx %*s %d %d %9s", &handle, &x, &y, autoload);
+    if (number >= 3) {
+	NEW_OBJINST(newinst, obj);
+	instancedefaults(*newinst, (objectptr)handle, x, y);
+	(*newinst)->color = DEFAULTCOLOR;
+	(*newinst)->style |= INST_NONETLIST;
+	calcbboxinst(*newinst);
+	*strchr(result, ' ') = '\0';
+	free(call_tcl("xcircuit::graphs::imported", result, autoload));
+	okay = TRUE;
+    }
+    free(result);
+    return okay;
+}
+
 /* Draw the lines, boxes, polygons and arcs in a file.  "dx" and "dy"	*/
 /* are added to all coordinates.  Colors are only used if "use_color" is */
 /* TRUE.  Returns the number of items drawn.				*/
@@ -1235,7 +1304,8 @@ static int draw_graphics(objectptr obj, xsfile *file, double dx, double dy,
 	    continue;
 	}
 	if (flags != NULL && strstr(flags, "graph")) {
-	    num_graphs++;
+	    if (is_page && draw_graph(obj, rec, dx, dy)) count++;
+	    else num_graphs++;
 	    continue;
 	}
 	count++;
@@ -1475,6 +1545,9 @@ static void add_to_library(objectptr obj)
     checkname(obj);
 }
 
+static oparamptr plain_param(char *key, char *value);
+static void add_action(xssymbol *sym);
+
 /* Make parameters for all attributes that the symbol has a use for */
 
 static void make_params(xssymbol *sym, xsfile *file)
@@ -1533,6 +1606,12 @@ static void make_params(xssymbol *sym, xsfile *file)
 	    if (param_key(attr->key) != NULL)
 		add_param(sym->obj, param_key(attr->key), attr->value);
 
+    text = get_attrib(sym->global, "type");
+    if ((text != NULL && !strcmp(text, "launcher")) ||
+		get_attrib(sym->templ, "tclcommand") != NULL ||
+		get_attrib(sym->templ, "url") != NULL)
+	add_action(sym);
+
     /* Attributes that refer to others need those, too */
 
     for (i = 0; i < 2; i++)
@@ -1549,6 +1628,28 @@ static void make_params(xssymbol *sym, xsfile *file)
 		free(key);
 	    }
 	}
+}
+
+/* Some elements do something when they are clicked on, such as a	*/
+/* "launcher" symbol.  This is Tcl in "tclcommand", or a file or address */
+/* in "url".  xschem only uses those of the instance, not of the symbol.	*/
+
+static Boolean is_command(char *key)
+{
+    return (!strcmp(key, "tclcommand") || !strcmp(key, "url")) ? TRUE : FALSE;
+}
+
+static void add_action(xssymbol *sym)
+{
+    static char *keys[] = {"tclcommand", "url", "action"};
+    oparamptr *last;
+    int i;
+
+    for (i = 0; i < 3; i++) {
+	if (match_param(sym->obj, keys[i]) != NULL) continue;
+	for (last = &sym->obj->params; *last != NULL; last = &(*last)->next);
+	*last = plain_param(keys[i], (i == 2) ? "xcircuit::xschem::launch %h" : "");
+    }
 }
 
 /* Is it one word, which may be a parameter or a pin? */
@@ -2328,7 +2429,14 @@ static void draw_instance(sheet *sh, record *rec, xssymbol *sym)
 	key = param_key(attr->key);
 	if (key == NULL) continue;
 	if (!strcmp(key, "savecurrent")) continue;
-	if (match_param(sym->obj, key) != NULL)
+	if (is_command(key)) {
+	    if (*attr->value == '\0') continue;
+	    add_action(sym);
+	    ops = plain_param(key, attr->value);
+	    ops->next = inst->params;
+	    inst->params = ops;
+	}
+	else if (match_param(sym->obj, key) != NULL)
 	    add_inst_param(inst, key, attr->value);
 
 	/* xschem only uses this one if it is in the instance */
@@ -2910,7 +3018,7 @@ static void finish_page(char *name)
 /* be read.								*/
 /*----------------------------------------------------------------------*/
 
-Boolean importxschem(char *filename)
+static Boolean import_file(char *filename)
 {
     xsfile *file;
     xssymbol *sym;
@@ -3048,6 +3156,23 @@ Boolean importxschem(char *filename)
 		(num_pages == 1) ? "" : "s");
     free_file(file);
     free(path);
+    return result;
+}
+
+/* Do not draw each page while reading, or save a backup of what is only	*/
+/* half finished.							*/
+
+Boolean importxschem(char *filename)
+{
+    signed char suspend = xobjs.suspend;
+    Boolean result;
+
+    if (suspend < 0) xobjs.suspend = 0;
+    result = import_file(filename);
+    if (suspend < 0) {
+	xobjs.suspend = -1;
+	drawarea(NULL, NULL, NULL);
+    }
     return result;
 }
 
@@ -4960,6 +5085,7 @@ static void write_device(outfile *out, objectptr page, Boolean *used,
 	    if (!strcmp(key, "xschem_class")) key = KEY_CLASS;
 	    else if (!strcmp(key, "xschem_index")) key = KEY_INDEX;
 	    else if (!strncmp(key, "xschem_", 7)) continue;
+	    else if (!strcmp(key, "action") && original) continue;
 	    if ((ops->type == XC_INT || ops->type == XC_FLOAT) &&
 			!in_text(obj, ops->key)) continue;
 	    if (original) {
@@ -5130,6 +5256,77 @@ static int compare_code(const void *a, const void *b)
 
 /* Write everything on one page.  "sym" is the original symbol for the	*/
 /* schematic, or NULL.							*/
+
+/* Write a graph.  Returns FALSE if the object is not one, or if it can't be */
+/* one in xschem because it is rotated.					*/
+
+static Boolean write_graph(outfile *out, affine *m, objinstptr inst)
+{
+    objectptr obj = inst->thisobject;
+    genericptr *gen;
+    polyptr box = NULL;
+    affine place;
+    double x1, y1, x2, y2;
+    char handle[40], *result, *attr = NULL, *layers;
+    const char **part, **item;
+    Tcl_Size nparts, nitems, i;
+    Boolean okay = FALSE;
+
+    if (obj->schemtype != NONETWORK || inst->scale <= 0 ||
+		fabs(inst->rotation) > 0.5) return FALSE;
+    for (gen = obj->plist; gen < obj->plist + obj->parts; gen++)
+	if (IS_OBJINST(*gen) && !strcmp(bare_name(TOOBJINST(gen)->thisobject),
+		"GRAPHAXES")) break;
+    if (gen == obj->plist + obj->parts) return FALSE;
+    for (gen = obj->plist; gen < obj->plist + obj->parts; gen++)
+	if (IS_POLYGON(*gen) && TOPOLY(gen)->number == 5 &&
+		(TOPOLY(gen)->style & UNCLOSED) && (*gen)->passed == NULL)
+	    box = TOPOLY(gen);
+
+    sprintf(handle, "H%08lX", (unsigned long)obj);
+    result = call_tcl("xcircuit::graphs::export", handle, NULL);
+    if (result == NULL) return FALSE;
+    if (Tcl_SplitList(xcinterp, result, &nparts, &part) == TCL_OK) {
+	if (nparts == 3 && Tcl_SplitList(xcinterp, part[0], &nitems, &item)
+			== TCL_OK) {
+	    for (i = 0; i + 1 < nitems; i += 2)
+		add_attrib(&attr, (char *)item[i], (char *)item[i + 1]);
+	    Tcl_Free((char *)item);
+	    add_attrib(&attr, "node", (char *)part[1]);
+	    if (Tcl_SplitList(xcinterp, part[2], &nitems, &item) == TCL_OK) {
+		layers = (char *)malloc(4 * nitems + 1);
+		*layers = '\0';
+		for (i = 0; i < nitems; i++)
+		    sprintf(layers + strlen(layers), "%s%d", (i > 0) ? " " : "",
+				color_layer(atoi(item[i]), DRAW_LAYER));
+		add_attrib(&attr, "color", layers);
+		free(layers);
+		Tcl_Free((char *)item);
+	    }
+	    place = place_object(m, inst->position, inst->scale, inst->rotation);
+	    if (box != NULL) {
+		xs_point(&place, box->points[0].x, box->points[0].y, &x1, &y1);
+		xs_point(&place, box->points[2].x, box->points[2].y, &x2, &y2);
+	    }
+	    else {
+		xs_point(&place, obj->bbox.lowerleft.x, obj->bbox.lowerleft.y,
+			&x1, &y1);
+		xs_point(&place, obj->bbox.lowerleft.x + obj->bbox.width,
+			obj->bbox.lowerleft.y + obj->bbox.height, &x2, &y2);
+	    }
+	    fprintf(out->fp, "B 2 %.10g %.10g %.10g %.10g ",
+			floor(min(x1, x2) + 0.5), floor(min(y1, y2) + 0.5),
+			floor(max(x1, x2) + 0.5), floor(max(y1, y2) + 0.5));
+	    write_braces(out->fp, attr);
+	    fputc('\n', out->fp);
+	    free(attr);
+	    okay = TRUE;
+	}
+	Tcl_Free((char *)part);
+    }
+    free(result);
+    return okay;
+}
 
 static void write_page(outfile *out, objinstptr pageinst, affine *m, xssymbol *sym,
 	objectptr symobj)
@@ -5323,6 +5520,8 @@ static void write_page(outfile *out, objinstptr pageinst, affine *m, xssymbol *s
 
     for (i = 0; i < page->parts; i++)
 	if (!used[i]) {
+	    if (IS_OBJINST(*(page->plist + i)) &&
+			write_graph(out, m, TOOBJINST(page->plist + i))) continue;
 	    write_element(out, *(page->plist + i), m, DEFAULTCOLOR, pageinst);
 	    if (IS_OBJINST(*(page->plist + i))) psubstitute(pageinst);
 	}
