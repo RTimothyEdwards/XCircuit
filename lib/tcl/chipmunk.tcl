@@ -14,10 +14,23 @@
 #
 # A symbol is simulated if it has an info label such as
 #
-#	chipmunk:RESFLOAT 1=%pr.1 2=%pr.2
+#	chipmunk:NFET7T 1=%pG 2=%pD 3=%pS
+#	M=1
+#	W=6
+#	L=4
 #
-# which gives the kind of gate and the name of each of its pins.  The
-# symbols in "lgf.lps" have these labels.
+# The first line gives the kind of gate and the name of each of its pins.
+# Each other line sets an attribute of the gate.  The values are normally
+# parameters, so that each instance has its own.  They can be edited in the
+# symbol, in other labels with the same parameter, or in the parameter
+# window.  The name of an attribute is the text that chipmunk shows, without
+# anything in parentheses, in upper or lower case.  A number at its beginning
+# is the number of the attribute, for gates that have a text twice.  "M" is
+# the number of equal gates in parallel.
+#
+# Values are written as in SPICE (10k, 2Meg, 0.3p).  "default" is the value
+# that chipmunk gives to a new gate, for example from "models.cnf", and "-"
+# is no value.  The symbols in "lgf.lps" have these labels.
 #
 # After a change of the schematic, only the differences are sent to the
 # simulator.  All other gates and nets keep their state.
@@ -26,11 +39,16 @@
 namespace eval xcircuit::chip {
    variable running 0
    variable top {}		;# Name of the schematic that is simulated
-   variable gates		;# Gate in the simulator of each instance
+   variable gates		;# Gates in the simulator of each instance
    variable pins		;# Net in the simulator of each "instance,pin"
    variable nets		;# Net in the simulator of each net ID
-   variable kinds		;# What each symbol is: {kind {pin name ...}}
-   variable values		;# Values given for each instance
+   variable kinds		;# What each symbol is:  {kind {pin name ...}
+				;# {attribute value ...}}
+   variable numbers		;# Number of each attribute "kind,name"
+   variable defaults		;# Values of a new gate of each kind
+   variable set			;# Value that was set, of each
+				;# "instance,number"
+   variable initial		;# State of each instance when it was loaded
    variable names		;# Net in the simulator of each name in SPICE
    variable lastnet 0
    variable lastnames 0		;# When text was drawn, in ms
@@ -41,7 +59,10 @@ namespace eval xcircuit::chip {
    array set nets {}
    array set names {}
    array set kinds {}
-   array set values {}
+   array set numbers {}
+   array set defaults {}
+   array set set {}
+   array set initial {}
 }
 
 proc xcircuit::chip::message {text} {xcircuit::sim::message $text}
@@ -65,22 +86,142 @@ proc xcircuit::chip::color {value} {
 }
 
 #----------------------------------------------------------------------
-# The text of a label, without fonts etc.
+# The text of a label, without fonts etc.  "params" has the parameters.
 #----------------------------------------------------------------------
 
-proc xcircuit::chip::plain {label} {
+proc xcircuit::chip::plain {label {params {}}} {
    set result {}
    foreach part $label {
-      if {[lindex $part 0] == "Text"} {append result [lindex $part 1]}
+      switch -- [lindex $part 0] {
+	 Text {append result [lindex $part 1]}
+	 Return {append result \n}
+	 Parameter {
+	    set key [lindex $part 1]
+	    if {![dict exists $params $key]} continue
+	    set value [dict get $params $key]
+
+	    # It is a label, or else a number or the result of an expression
+
+	    if {![catch {lindex $value 0 0} type] && $type in {Text Font
+			Parameter Return}} {
+	       set value [plain $value]
+	    }
+	    append result $value
+	 }
+      }
    }
    return $result
 }
 
 #----------------------------------------------------------------------
+# The lines of an info label:  The kind of gate, a list of the numbers and
+# names of the pins, and a list of the attributes and their values
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::parse {text} {
+   set lines [split $text \n]
+   set words [regexp -all -inline {\S+} [lindex $lines 0]]
+   set pinlist {}
+   foreach word [lrange $words 1 end] {
+      if {[regexp {^(\d+)=%p(.+)$} $word match number pin]} {
+	 lappend pinlist $number $pin
+      }
+   }
+   set attributes {}
+   foreach line [lrange $lines 1 end] {
+      set pos [string first = $line]
+      if {$pos < 1} continue
+      lappend attributes [string trim [string range $line 0 $pos-1]] \
+		[string trim [string range $line $pos+1 end]]
+   }
+   return [list [string range [lindex $words 0] 9 end] $pinlist $attributes]
+}
+
+#----------------------------------------------------------------------
+# A value as chipmunk needs it.  Units are those of SPICE:  "1M" is 0.001.
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::value {text} {
+   set text [string trim $text]
+   if {$text == "-"} {return {}}
+   if {![regexp -nocase {^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*(\D*)$} \
+		$text match number unit]} {
+      return $text
+   }
+   set number [scan $number %f]
+   if {$number == round($number) && abs($number) < 1e9} {
+      set number [expr {round($number)}]
+   }
+   foreach {name scale} {meg 1e6 t 1e12 g 1e9 k 1e3 m 1e-3 u 1e-6 \xb5 1e-6
+		n 1e-9 p 1e-12 f 1e-15 a 1e-18} {
+      if {[string match -nocase $name* $unit]} {
+	 return [expr {$number * $scale}]
+      }
+   }
+   return $number
+}
+
+#----------------------------------------------------------------------
+# Are two values the same?
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::same {a b} {
+   if {[string is double -strict $a] && [string is double -strict $b]} {
+      return [expr {abs($a - $b) <= 1e-9 * abs($a)}]
+   }
+   return [string equal -nocase $a $b]
+}
+
+#----------------------------------------------------------------------
+# The number of an attribute of a kind of gate
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::attrname {text} {
+   regsub -all {\([^)]*\)} $text {} text
+   regsub -all {\s+} $text { } text
+   return [string tolower [string trim $text { :}]]
+}
+
+proc xcircuit::chip::attrnumber {kind name} {
+   variable numbers
+
+   if {![info exists numbers($kind,)]} {
+      set numbers($kind,) 0
+      foreach label [chipmunk::kind attributes $kind] {
+	 set number [incr numbers($kind,)]
+	 set label [attrname $label]
+	 if {![info exists numbers($kind,$label)]} {
+	    set numbers($kind,$label) $number
+	 }
+      }
+   }
+   if {[regexp {^\d+} $name number]} {return $number}
+   set name [attrname $name]
+   if {$name == {} || ![info exists numbers($kind,$name)]} {
+      error "$kind has no attribute \"$name\""
+   }
+   return $numbers($kind,$name)
+}
+
+#----------------------------------------------------------------------
+# Remember the values of a new gate
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::getdefaults {kind gate} {
+   variable defaults
+
+   if {[info exists defaults($kind)]} return
+   set defaults($kind) {}
+   for {set i 1} {$i <= [llength [chipmunk::kind attributes $kind]]} {incr i} {
+      lappend defaults($kind) [chipmunk::gate get $gate $i]
+   }
+}
+
+#----------------------------------------------------------------------
 # Get the circuit of the page from xcircuit.  Subcircuits are expanded.
-# Sets the array "found":  For each instance, a list of the kind of gate
-# and the pins with their nets.  A net is "<path>:<ID>", or the name of
-# a global net.
+# Sets the array "found":  For each instance, a list of the kind of gate,
+# the pins with their nets, the attributes with their values, and the name
+# of the symbol.  A net is "<path>:<ID>", or the name of a global net.
 #----------------------------------------------------------------------
 
 proc xcircuit::chip::getcircuit {} {
@@ -90,7 +231,7 @@ proc xcircuit::chip::getcircuit {} {
 
    array unset found
    array unset kinds
-   array set result [xcircuit::netlist make -quiet]
+   array set result [xcircuit::netlist make -quiet -top]
    array set globals {}
    set topnames {}
    foreach {name id} $result(globals) {
@@ -109,16 +250,9 @@ proc xcircuit::chip::getcircuit {} {
       set circuits($name) $circuit
       foreach device [dict get $circuit devices] {
 	 foreach label $device {
-	    set text [plain $label]
-	    if {![string match chipmunk:* $text]} continue
-	    set pinlist {}
-	    foreach word [lrange [split $text] 1 end] {
-	       if {[regexp {^(\d+)=%p(.+)$} $word match number pin]} {
-		  lappend pinlist $number $pin
-	       }
+	    if {[string match chipmunk:* [plain $label]]} {
+	       set kinds($name) $label
 	    }
-	    set kinds($name) [list [string range [lindex [split $text] 0] 9 end] \
-			$pinlist]
 	 }
       }
    }
@@ -157,7 +291,13 @@ proc xcircuit::chip::expand {circuitsvar globalsvar name path ports} {
 	 }
       }
       if {[info exists kinds($child)]} {
-	 lassign $kinds($child) kind pinlist
+	 set params {}
+	 foreach dictionary [list $circuits($child) $call] {
+	    if {[dict exists $dictionary parameters]} {
+	       set params [dict merge $params [dict get $dictionary parameters]]
+	    }
+	 }
+	 lassign [parse [plain $kinds($child) $params]] kind pinlist attributes
 	 set names {}
 	 catch {set names [dict get $circuits($child) nets]}
 	 set byname {}
@@ -175,7 +315,7 @@ proc xcircuit::chip::expand {circuitsvar globalsvar name path ports} {
 	       lappend pinnets $number [dict get $byname $pin]
 	    }
 	 }
-	 set found($inst) [list $kind $pinnets]
+	 set found($inst) [list $kind $pinnets $attributes $child]
       } else {
 	 # The nets inside are known by the numbers of the subcircuit
 	 set inner {}
@@ -203,7 +343,7 @@ proc xcircuit::chip::sync {} {
    variable pins
    variable nets
    variable found
-   variable values
+   variable set
    variable lastnet
    variable names
    variable topnames
@@ -259,32 +399,72 @@ proc xcircuit::chip::sync {} {
 
    set problems {}
    foreach inst [array names gates] {
-      if {![info exists found($inst)]} {
-	 chipmunk::gate delete $gates($inst)
-	 unset gates($inst)
-	 array unset pins $inst,*
-      }
+      if {![info exists found($inst)]} {removegate $inst}
    }
    foreach inst [array names found] {
-      lassign $found($inst) kind pinnets
-      if {![info exists gates($inst)]} {
-	 if {[catch {chipmunk::gate create $kind} gate]} {
-	    append problems "$gate  "
-	    continue
+      lassign $found($inst) kind pinnets attributes
+
+      # The number of equal gates in parallel
+
+      set number 1
+      foreach {name value} $attributes {
+	 if {$name != "M"} continue
+	 set number [value $value]
+	 if {[catch {expr {$number < 1 || $number > 1000 ||
+			$number != round($number)}} bad] || $bad} {
+	    append problems "$kind:  M must be a number from 1 to 1000  "
+	    set number 1
 	 }
-	 set gates($inst) $gate
-	 if {[info exists values($inst)]} {
-	    foreach {number value} $values($inst) {
-	       catch {chipmunk::gate set $gate $number $value}
-	    }
+	 set number [expr {round($number)}]
+      }
+      if {[info exists gates($inst)] && ([llength $gates($inst)] != $number ||
+		[chipmunk::gate kind [lindex $gates($inst) 0]] != $kind)} {
+	 removegate $inst
+      }
+
+      # Only a new gate has the default values
+
+      foreach {name value} $attributes {
+	 if {$value == "default" && [info exists gates($inst)] &&
+		![catch {attrnumber $kind $name} index] &&
+		[info exists set($inst,$index)] &&
+		$set($inst,$index) != "default"} {
+	    removegate $inst
 	 }
       }
+
+      # A pin was removed from the symbol
+
+      foreach name [array names pins $inst,*] {
+	 if {![dict exists $pinnets [lindex [split $name ,] end]]} {
+	    removegate $inst
+	    break
+	 }
+      }
+      if {![info exists gates($inst)]} {
+	 set list {}
+	 if {[catch {
+	    for {set i 0} {$i < $number} {incr i} {
+	       lappend list [chipmunk::gate create $kind]
+	    }
+	 } result]} {
+	    append problems "$result  "
+	    continue
+	 }
+	 set gates($inst) $list
+	 getdefaults $kind [lindex $list 0]
+	 setinitial $inst
+      }
+      setattributes $inst $kind $attributes
+
       foreach {pin net} $pinnets {
 	 set name $nets($net)
 	 if {[info exists pins($inst,$pin)] && $pins($inst,$pin) == $name} {
 	    continue
 	 }
-	 if {[catch {chipmunk::gate connect $gates($inst) $pin $name} result]} {
+	 if {[catch {
+	    foreach gate $gates($inst) {chipmunk::gate connect $gate $pin $name}
+	 } result]} {
 
 	    # For example, a digital input at an analog net.  The pin is not
 	    # connected to anything.  It is tried again after each change.
@@ -296,6 +476,79 @@ proc xcircuit::chip::sync {} {
 	 }
       }
    }
+}
+
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::removegate {inst} {
+   variable gates
+   variable pins
+   variable set
+
+   foreach gate $gates($inst) {chipmunk::gate delete $gate}
+   unset gates($inst)
+   array unset pins $inst,*
+   array unset set $inst,*
+}
+
+#----------------------------------------------------------------------
+# Give a gate from a .lgf file the state that it had when it was saved,
+# such as the voltages at its pins
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::setinitial {inst} {
+   variable gates
+   variable initial
+
+   if {![info exists initial($inst)]} return
+   foreach {number value} $initial($inst) {
+      foreach gate $gates($inst) {
+	 catch {chipmunk::gate set $gate $number $value}
+      }
+   }
+   unset initial($inst)
+}
+
+#----------------------------------------------------------------------
+# Set the attributes of a gate that are not what they were before.  The
+# range of some values depends on others, so those that are refused are
+# tried again after the others.
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::setattributes {inst kind attributes} {
+   variable set
+   variable problems
+
+   set again {}
+   foreach {name text} $attributes {
+      if {$name == "M"} continue
+      if {[catch {attrnumber $kind $name} number]} {
+	 append problems "$number  "
+	 continue
+      }
+      if {[info exists set($inst,$number)] && $set($inst,$number) == $text} {
+	 continue
+      }
+      if {$text != "default" && [catch {setvalue $inst $number $text}]} {
+	 lappend again $name $number $text
+	 array unset set $inst,$number
+	 continue
+      }
+      set set($inst,$number) $text
+   }
+   foreach {name number text} $again {
+      if {[catch {setvalue $inst $number $text}]} {
+	 append problems "$kind:  bad value \"$text\" for $name  "
+      } else {
+	 set set($inst,$number) $text
+      }
+   }
+}
+
+proc xcircuit::chip::setvalue {inst number text} {
+   variable gates
+
+   foreach gate $gates($inst) {chipmunk::gate set $gate $number [value $text]}
 }
 
 #----------------------------------------------------------------------
@@ -317,7 +570,7 @@ proc xcircuit::chip::show {} {
 	 if {$color >= 0} {lappend glow $id $color}
       }
    }
-   xcircuit::netlist glow $glow
+   xcircuit::netlist glow $glow -top
 
    # Text is drawn with everything else, which takes longer
 
@@ -326,8 +579,31 @@ proc xcircuit::chip::show {} {
       set lastnames $now
       message "Simulating:  [xcircuit::sim::engineering [chipmunk::time]]s\
 		$problems"
-      xcircuit::refresh
+      xcircuit::refresh all
    }
+}
+
+#----------------------------------------------------------------------
+# The window that shows the schematic.  It is the one with the focus, if
+# that shows it, or {} if there is none.
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::window {} {
+   variable top
+
+   set focus [xcircuit::config focus]
+   if {$top == [xcircuit::page label]} {return $focus}
+   set found {}
+   foreach window [xcircuit::config windownames] {
+      if {$window == $focus} continue
+      xcircuit::config focus $window
+      if {$top == [xcircuit::page label]} {
+	 set found $window
+	 break
+      }
+   }
+   xcircuit::config focus $focus
+   return $found
 }
 
 #----------------------------------------------------------------------
@@ -337,30 +613,28 @@ proc xcircuit::chip::show {} {
 
 proc xcircuit::chip::loop {} {
    variable running
-   variable top
 
    if {!$running} return
    set wait 5
 
-   # Do nothing while the user is moving or drawing something.  The
-   # simulation goes on with the circuit as it was.
+   # Do nothing with the drawing while the user is moving or drawing
+   # something.  The simulation goes on with the circuit as it was.
 
-   set quiet [string match normal* [xcircuit::eventmode]]
-   if {$quiet && $top != [xcircuit::page label]} {
-
-      # This is another page
-
-      after 200 xcircuit::chip::loop
-      return
-   }
+   set focus [xcircuit::config focus]
+   set window {}
+   if {[string match normal* [xcircuit::eventmode]]} {set window [window]}
+   if {$window != $focus && $window != {}} {xcircuit::config focus $window}
    if {[catch {
-      if {$quiet && ![xcircuit::netlist valid]} {sync}
+      set quiet [expr {$window != {} &&
+		[string match normal* [xcircuit::eventmode]]}]
+      if {$quiet && ![xcircuit::netlist valid -top]} {sync}
       chipmunk::runfor 20
       if {$quiet} {show}
    } result]} {
       message $result
       set wait 50
    }
+   if {$window != $focus && $window != {}} {xcircuit::config focus $focus}
    after $wait xcircuit::chip::loop
 }
 
@@ -377,12 +651,14 @@ proc xcircuit::chipstart {} {
    variable chip::running
    variable chip::gates
    variable chip::pins
+   variable chip::set
 
    chip::init
    chipstop
    chipmunk::clear
    array unset gates
    array unset pins
+   array unset set
    chip::sync
    set running 1
    after idle xcircuit::chip::loop
@@ -427,26 +703,33 @@ proc xcircuit::promptchipload {} {
 #----------------------------------------------------------------------
 
 proc xcircuit::chipload {file} {
-   variable chip::values
+   variable chip::initial
+   variable chip::found
 
    chip::init
    chipstop
+   chipmunk::clear
    xcircuit::page load $file
    array set places {}
 
    # A question about an element also selects it, and the parts are those
-   # of the selected symbol, if there is one.
+   # of the selected symbol, if there is one.  Nothing is drawn meanwhile.
 
    if {[xcircuit::select] > 0} {xcircuit::deselect}
-   foreach inst [xcircuit::object parts] {
-      if {[xcircuit::element $inst type] != "Object Instance"} continue
-      set name [xcircuit::instance $inst object]
-      set places([namespace tail $name],[join [xcircuit::instance $inst center]]) \
-		$inst
-   }
-   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   xcircuit::config suspend true
+   set code [catch {
+      foreach inst [xcircuit::object parts] {
+	 if {[xcircuit::element $inst type] != "Object Instance"} continue
+	 set name [xcircuit::instance $inst object]
+	 set center [join [xcircuit::instance $inst center]]
+	 set places([namespace tail $name],$center) $inst
+      }
+      if {[xcircuit::select] > 0} {xcircuit::deselect}
+   } result options]
+   xcircuit::config suspend false
+   if {$code} {return -options $options $result}
    chipmunk::load $file
-   array unset values
+   array unset initial
    foreach gate [chipmunk::gates] {
       lassign [chipmunk::gate position $gate] x y
       set kind [chipmunk::gate kind $gate]
@@ -458,33 +741,117 @@ proc xcircuit::chipload {file} {
 	 incr number
 	 lappend list $number [chipmunk::gate get $gate $number]
       }
-      set values($places($place)) $list
+      set initial($places($place)) $list
    }
    chipmunk::clear
+
+   # Values which are not those in the library become parameters
+
+   if {[catch chip::getcircuit result]} {
+      chip::message $result
+      return
+   }
+   xcircuit::config suspend true
+   set code [catch {
+      foreach inst [array names initial] {
+	 if {[info exists found($inst)]} {chip::setparameters $inst}
+      }
+   } result options]
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   xcircuit::config suspend false
+   if {$code} {return -options $options $result}
    return
 }
 
 #----------------------------------------------------------------------
-# Get or set values of an instance, also while the simulation is running
+# Set the parameters of an instance to the values in "initial"
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::setparameters {inst} {
+   variable found
+   variable initial
+   variable defaults
+
+   lassign $found($inst) kind pinnets attributes symbol
+   if {$attributes == {}} return
+   if {![info exists defaults($kind)]} {
+      set gate [chipmunk::gate create $kind]
+      getdefaults $kind $gate
+      chipmunk::gate delete $gate
+   }
+   foreach {name text} $attributes {
+      if {$name == "M"} continue
+      set number [attrnumber $kind $name]
+      set new [dict get $initial($inst) $number]
+      if {$text == "default"} {
+	 set old [lindex $defaults($kind) $number-1]
+      } else {
+	 set old [value $text]
+      }
+      if {![same $old $new]} {setparameter $inst $name [showvalue $new]}
+   }
+}
+
+#----------------------------------------------------------------------
+# A value as text that is easy to read, if nothing is lost
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::showvalue {value} {
+   if {$value == {}} {return -}
+   set text [xcircuit::sim::engineering $value]
+   if {[same [value $text] $value]} {return $text}
+   return $value
+}
+
+#----------------------------------------------------------------------
+# Set the parameter that is the value of an attribute in the info label
+#----------------------------------------------------------------------
+
+proc xcircuit::chip::setparameter {inst name text} {
+   variable found
+   variable kinds
+
+   set label $kinds([lindex $found($inst) 3])
+   set line {}
+   foreach part [concat $label Return] {
+      switch -- [lindex $part 0] {
+	 Text {append line [lindex $part 1]}
+	 Parameter {
+	    if {[string trim $line] == "$name="} {
+	       xcircuit::parameter $inst set [lindex $part 1] $text -forward
+	       return
+	    }
+	 }
+	 Return {set line {}}
+      }
+   }
+   error "\"$name\" is not a parameter"
+}
+
+#----------------------------------------------------------------------
+# Get or set values of an instance.  They are parameters of the instance, so
+# they are saved with the drawing.
 #----------------------------------------------------------------------
 
 proc xcircuit::chipset {inst args} {
-   variable chip::gates
-   variable chip::values
+   variable chip::found
 
-   if {![info exists gates($inst)]} {error "$inst is not simulated"}
-   set gate $gates($inst)
-   if {$args != {}} {
-      chipmunk::gate set $gate {*}$args
-      set list {}
-      for {set i 1} {$i <= [llength [chipmunk::gate attributes $gate]] / 2} \
-		{incr i} {
-	 lappend list $i [chipmunk::gate get $gate $i]
+   if {![info exists found($inst)]} {error "$inst is not simulated"}
+   set attributes [lindex $found($inst) 2]
+   if {$args == {}} {return $attributes}
+   foreach {name value} $args {
+      foreach {label old} $attributes {
+	 if {[string equal -nocase $label $name]} {
+	    chip::setparameter $inst $label $value
+	    break
+	 }
       }
-      set values($inst) $list
-      return
+      if {![string equal -nocase $label $name]} {
+	 error "There is no attribute \"$name\""
+      }
    }
-   return [chipmunk::gate attributes $gate]
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   return
 }
 
 #----------------------------------------------------------------------

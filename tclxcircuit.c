@@ -1460,7 +1460,7 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
    char *option, *extension, *mode = NULL;
    pushlistptr stack;
    objectptr master, slave;
-   objinstptr schemtopinst;
+   objinstptr schemtopinst, netinst;
 
    static char *subCmds[] = {
       "write", "highlight", "unhighlight", "goto", "get", "select", "parse",
@@ -1484,12 +1484,21 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
    }
 
    /* Look for the "-quiet" option (more options processed by "netlist get") */
+   /* With "-top", the commands "make", "valid" and "glow" are for the page	*/
+   /* from which we have descended to the current object.			*/
 
    j = 1;
    quiet = FALSE;
+   netinst = areawin->topinstance;
    while (option = Tcl_GetString(objv[objc - (j++)]), option[0] == '-') {
       if (!strncmp(option + 1, "quiet", 5))
 	 quiet = TRUE;
+      else if ((idx == MakeIdx || idx == ValidIdx || idx == GlowIdx) &&
+		!strcmp(option + 1, "top")) {
+	 for (stack = areawin->stack; stack != NULL; stack = stack->next)
+	    netinst = stack->thisinst;
+	 if (idx == GlowIdx) {objc--; break;}
+      }
       else if ((idx == GetIdx) && (!strncmp(option + 1, "spice", 5) ||
 		!strncmp(option + 1, "path", 4)))
 	 no_update = TRUE;
@@ -1540,7 +1549,9 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
       if (is_library(topobject) >= 0 || (eventmode == CATALOG_MODE))
 	 return TCL_ERROR;
 
-      if ((topobject->schemtype) != PRIMARY && (areawin->stack != NULL))
+      if (netinst != areawin->topinstance)
+	 tinst = netinst;
+      else if ((topobject->schemtype) != PRIMARY && (areawin->stack != NULL))
          tinst = areawin->stack->thisinst;
       else
          tinst = areawin->topinstance;
@@ -2113,7 +2124,7 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 
       case ValidIdx:		/* was nothing changed since the last update? */
 	 Tcl_SetObjResult(interp,
-		Tcl_NewBooleanObj(checkvalid(topobject) != -1));
+		Tcl_NewBooleanObj(checkvalid(netinst->thisobject) != -1));
 	 break;
 
       case GlowIdx: {		/* show wires in other colors */
@@ -2146,7 +2157,7 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	    if (result != TCL_OK) break;
 	 }
 	 if (i == number) {
-	    setglow(topobject, number, netids, colors);
+	    setglow(netinst->thisobject, number, netids, colors);
 	    drawarea(NULL, NULL, NULL);
 	 }
 	 free(netids);
@@ -2298,9 +2309,9 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
       case MakeIdx:		/* generate Tcl-list netlist */
 	 rdict = Tcl_NewListObj(0, NULL);
 	 Tcl_ListObjAppendElement(interp, rdict, Tcl_NewStringObj("globals", 7));
-	 Tcl_ListObjAppendElement(interp, rdict, tclglobals(areawin->topinstance));
+	 Tcl_ListObjAppendElement(interp, rdict, tclglobals(netinst));
 	 Tcl_ListObjAppendElement(interp, rdict, Tcl_NewStringObj("circuit", 7));
-	 Tcl_ListObjAppendElement(interp, rdict, tcltoplevel(areawin->topinstance));
+	 Tcl_ListObjAppendElement(interp, rdict, tcltoplevel(netinst));
 
 	 Tcl_SetObjResult(interp, rdict);
 	 break;
