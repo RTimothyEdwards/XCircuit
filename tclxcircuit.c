@@ -1132,7 +1132,13 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
 	       free(newselect);
 	    }
 	    else {
+	       /* The hierarchy belongs to the new selection */
+	       pushlistptr newstack = areawin->hierstack;
+
+	       areawin->hierstack = NULL;
 	       unselect_all();
+	       free_stack(&areawin->hierstack);
+	       areawin->hierstack = newstack;
 	       areawin->selects = goodobjs;
 	       areawin->selectlist = newselect;
 	    }
