@@ -121,6 +121,102 @@ Boolean setwindow(XCWindowData *trywindow)
 }
 
 /*----------------------------------------------------------------------*/
+/* A selection is a list of positions in the parts list of an object.	*/
+/* When parts are removed, inserted or moved, the selections in other	*/
+/* windows must follow.  Between save_window_selects() and		*/
+/* restore_window_selects(), all windows but the current one have no	*/
+/* selection, and drawarea() does not draw them.  Calls may be nested.	*/
+/*----------------------------------------------------------------------*/
+
+typedef struct _winselect {
+   XCWindowData *window;
+   genericptr *elements;
+   int number;
+   struct _winselect *next;
+} winselect;
+
+static winselect *savedselects = NULL;
+static int savedepth = 0;
+
+Boolean window_selects_saved()
+{
+   return (savedepth > 0) ? TRUE : FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+
+void save_window_selects()
+{
+   XCWindowData *win;
+   winselect *saved;
+   objectptr winobj;
+   int i;
+
+   if (savedepth++ > 0) return;
+
+   for (win = xobjs.windowlist; win != NULL; win = win->next) {
+      if (win == areawin || win->selects == 0) continue;
+      if (win->topinstance == NULL || win->hierstack != NULL) continue;
+      winobj = win->topinstance->thisobject;
+
+      saved = (winselect *)malloc(sizeof(winselect));
+      saved->window = win;
+      saved->elements = (genericptr *)malloc(win->selects * sizeof(genericptr));
+      saved->number = 0;
+      for (i = 0; i < win->selects; i++)
+	 if (win->selectlist[i] < winobj->parts)
+	    saved->elements[saved->number++] = winobj->plist[win->selectlist[i]];
+      saved->next = savedselects;
+      savedselects = saved;
+
+      free(win->selectlist);
+      win->selectlist = NULL;
+      win->selects = 0;
+   }
+}
+
+/*----------------------------------------------------------------------*/
+
+void restore_window_selects()
+{
+   winselect *saved;
+   XCWindowData *win;
+   objectptr winobj;
+   int i, j;
+
+   if (--savedepth > 0) return;
+
+   while ((saved = savedselects) != NULL) {
+      savedselects = saved->next;
+      win = saved->window;
+      winobj = win->topinstance->thisobject;
+
+      /* Undo events may have made another selection in this window */
+
+      if (win->selects == 0) {
+	 win->selectlist = (short *)malloc((saved->number + 1) * sizeof(short));
+	 for (i = 0; i < saved->number; i++)
+	    for (j = 0; j < winobj->parts; j++)
+	       if (winobj->plist[j] == saved->elements[i]) {
+		  win->selectlist[win->selects++] = j;
+		  break;
+	       }
+	 if (win->selects == 0) {
+	    free(win->selectlist);
+	    win->selectlist = NULL;
+
+	    /* Whatever was edited in this window does not exist any more */
+
+	    if (win->event_mode != CATALOG_MODE) win->event_mode = NORMAL_MODE;
+	 }
+      }
+      win->redraw_needed = True;
+      free(saved->elements);
+      free(saved);
+   }
+}
+
+/*----------------------------------------------------------------------*/
 /* remember_selection ---						*/
 /*									*/
 /*   Copy a selection list into a "uselection" record.  The uselection	*/
@@ -156,7 +252,7 @@ uselection *remember_selection(objinstptr topinst, short *slist, int number)
 /* record.								*/
 /*----------------------------------------------------------------------*/
 
-short *regen_selection(objinstptr thisinst, uselection *srec)
+short *regen_selection(objinstptr thisinst, uselection *srec, short *number)
 {
    int i, j, k;
    genericptr egen;
@@ -172,7 +268,8 @@ short *regen_selection(objinstptr thisinst, uselection *srec)
 
       /* Use the element address, not the selection order. */
       egen = *(srec->element + i);
-      if (egen == *(thisobj->plist + *(srec->idx + i)))
+      if ((*(srec->idx + i) < thisobj->parts) &&
+		(egen == *(thisobj->plist + *(srec->idx + i))))
 	 j = *(srec->idx + i);
       else {
 	 reorder = True;
@@ -197,6 +294,7 @@ short *regen_selection(objinstptr thisinst, uselection *srec)
       /* (to be done) */
    }
 
+   *number = k;
    if (k == 0) {
       if (srec->number > 0) free(slist);
       return NULL;
@@ -343,8 +441,8 @@ int select_previous(Undoptr thisrecord)
 	 case XCF_Copy:
 	 case XCF_Select:
 	    srec = (uselection *)chkrecord->undodata;
-	    areawin->selectlist = regen_selection(thisrecord->thisinst, srec);
-	    areawin->selects = (areawin->selectlist) ? srec->number : 0;
+	    areawin->selectlist = regen_selection(thisrecord->thisinst, srec,
+			&areawin->selects);
 	    return 0;
       }
    }
@@ -669,6 +767,19 @@ void register_for_undo(u_int type, u_char mode, objinstptr thisinst, ...)
 }
 
 /*----------------------------------------------------------------------*/
+/* The netlist of a schematic is not valid any more after something in	*/
+/* it was undone or done again.  Other windows must show the change.	*/
+/*----------------------------------------------------------------------*/
+
+static void undo_invalidate(Undoptr thisrecord)
+{
+   if (thisrecord->thisinst != NULL) {
+      invalidate_netlist(thisrecord->thisinst->thisobject);
+      redraw_other_windows(thisrecord->thisinst->thisobject);
+   }
+}
+
+/*----------------------------------------------------------------------*/
 /* undo_one_action ---							*/
 /*	Play undo record back one in the stack.				*/
 /*----------------------------------------------------------------------*/
@@ -685,6 +796,7 @@ short undo_one_action()
    XPoint *delta, position;
    int i, j, snum;
    int savemode;
+   short number;
    float fnum;
    genericptr egen;
    labelptr thislabel;
@@ -720,12 +832,22 @@ short undo_one_action()
    savemode = eventmode;
    eventmode = UNDO_MODE;
 
+   /* The netlist must not be used with the elements that are changed */
+
+   undo_invalidate(thisrecord);
+   save_window_selects();
+
    /* type-dependent part */
 
    switch(thisrecord->type) {
       case XCF_Delete:
 	 unselect_all();
 	 thisobj = (objectptr)thisrecord->undodata;
+	 if (thisobj == NULL) {		/* Nothing was deleted */
+	    thisrecord->undodata = (char *)remember_selection(
+			thisrecord->thisinst, NULL, 0);
+	    break;
+	 }
 	 areawin->selects = thisobj->parts;
 	 areawin->selectlist = xc_undelete(thisrecord->thisinst,
 			thisobj, (short)thisrecord->idata,
@@ -827,8 +949,13 @@ short undo_one_action()
 	       int tmpanchor;
 	       labelptr elab = (labelptr)(erec->element);
 	       undrawtext(elab);
-	       tmpstr = elab->string;
+
+	       /* Save the string with the values of its parameters */
+	       tmpstr = stringcopyall(elab->string, thisrecord->thisinst);
+	       freelabel(elab->string);
 	       tmpanchor = (int)elab->anchor;
+	       /* Without instance values, the defaults would be changed */
+	       copyparams(thisrecord->thisinst, thisrecord->thisinst);
 	       elab->string = stringcopyback(erec->save.string,
 				thisrecord->thisinst);
 	       elab->anchor = (short)thisrecord->idata;
@@ -927,9 +1054,9 @@ short undo_one_action()
 
       case XCF_Library_Pop:
 	 srec = (uselection *)thisrecord->undodata;
-	 slist = regen_selection(thisrecord->thisinst, srec);
+	 slist = regen_selection(thisrecord->thisinst, srec, &number);
 	 thisobj = delete_element(thisrecord->thisinst, slist,
-			srec->number, DRAW);
+			number, DRAW);
 	 free(slist);
 	 thisrecord->undodata = (char *)thisobj;
 	 break;
@@ -937,9 +1064,9 @@ short undo_one_action()
       case XCF_Copy:
 	 clearselects_noundo();
 	 srec = (uselection *)thisrecord->undodata;
-	 slist = regen_selection(thisrecord->thisinst, srec);
+	 slist = regen_selection(thisrecord->thisinst, srec, &number);
 	 thisobj = delete_element(thisrecord->thisinst, slist,
-			srec->number, DRAW);
+			number, DRAW);
 	 free(slist);
 	 thisrecord->undodata = (char *)thisobj;
 
@@ -1078,6 +1205,7 @@ short undo_one_action()
 	 select_connected_pins();
 	 placeselects(-(delta->x), -(delta->y), NULL);
 	 reset_cycles();
+	 calcbbox(areawin->topinstance);
 	 areawin->redraw_needed = True;
 	 drawarea(areawin->area, NULL, NULL);
 	 draw_all_selected();
@@ -1111,6 +1239,8 @@ short undo_one_action()
       thisrecord->idx = -thisrecord->idx;
    }
    areawin = savewindow;
+   restore_window_selects();
+   undo_invalidate(thisrecord);
    return thisrecord->idx;
 }
 
@@ -1163,6 +1293,7 @@ short redo_one_action()
    scaleinfo *escale;
    int i, j, snum;
    int savemode;
+   short number;
    float fnum;
    labelptr thislabel;
    arcptr thisarc;
@@ -1193,14 +1324,19 @@ short redo_one_action()
    savemode = eventmode;
    eventmode = UNDO_MODE;
 
+   /* The netlist must not be used with the elements that are changed */
+
+   undo_invalidate(thisrecord);
+   save_window_selects();
+
    /* type-dependent part */
 
    switch(thisrecord->type) {
       case XCF_Delete:
 	 srec = (uselection *)thisrecord->undodata;
-	 slist = regen_selection(thisrecord->thisinst, srec);
+	 slist = regen_selection(thisrecord->thisinst, srec, &number);
 	 thisobj = delete_element(thisrecord->thisinst, slist,
-		srec->number, DRAW);
+		number, DRAW);
 	 free(slist);
 	 thisrecord->undodata = (char *)thisobj;
 	 thisrecord->idata = (int)DRAW;
@@ -1212,7 +1348,7 @@ short redo_one_action()
       /* Unfinished! */
       case XCF_Select_Save:
 	 srec = (uselection *)thisrecord->undodata;
-	 slist = regen_selection(thisrecord->thisinst, srec);
+	 slist = regen_selection(thisrecord->thisinst, srec, &number);
 	 break;
 
       case XCF_Page:
@@ -1239,8 +1375,8 @@ short redo_one_action()
       case XCF_Select:
 	 unselect_all();
 	 srec = (uselection *)thisrecord->undodata;
-	 areawin->selectlist = regen_selection(thisrecord->thisinst, srec);
-	 areawin->selects = (areawin->selectlist) ? srec->number : 0;
+	 areawin->selectlist = regen_selection(thisrecord->thisinst, srec,
+			&areawin->selects);
 	 draw_all_selected();
 	 break;
 
@@ -1286,8 +1422,13 @@ short redo_one_action()
 	       int tmpanchor;
 	       labelptr elab = (labelptr)(erec->element);
 	       undrawtext(elab);
-	       tmpstr = elab->string;
+
+	       /* Save the string with the values of its parameters */
+	       tmpstr = stringcopyall(elab->string, thisrecord->thisinst);
+	       freelabel(elab->string);
 	       tmpanchor = (int)elab->anchor;
+	       /* Without instance values, the defaults would be changed */
+	       copyparams(thisrecord->thisinst, thisrecord->thisinst);
 	       elab->string = stringcopyback(erec->save.string,
 				thisrecord->thisinst);
 	       elab->anchor = (short)thisrecord->idata;
@@ -1512,6 +1653,7 @@ short redo_one_action()
 	 select_connected_pins();
 	 placeselects(delta->x, delta->y, NULL);
 	 reset_cycles();
+	 calcbbox(areawin->topinstance);
 	 areawin->redraw_needed = True;
 	 drawarea(areawin->area, NULL, NULL);
 	 break;
@@ -1539,6 +1681,8 @@ short redo_one_action()
    }
 
    areawin = savewindow;
+   restore_window_selects();
+   undo_invalidate(thisrecord);
 
    return thisrecord->idx;
 }

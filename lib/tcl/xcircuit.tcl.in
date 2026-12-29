@@ -208,6 +208,9 @@ unset envhomedir
 
 source ${tcllibdir}/xschem.tcl
 source ${tcllibdir}/ngspice.tcl
+source ${tcllibdir}/chipmunk.tcl
+source ${tcllibdir}/scope.tcl
+source ${tcllibdir}/graph.tcl
 
 # Run the xcircuit start function
 

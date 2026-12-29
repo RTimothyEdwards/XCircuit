@@ -377,7 +377,7 @@ void free_single(genericptr genobj)
 	 /* if (find_indirect_param(geninst, ops->key) == NULL) { */
 	    switch(ops->type) {
 	       case XC_STRING:
-	          freelabel(ops->parameter.string);
+	          freelabel(unlinkparam(ops->parameter.string));
 	          break;
 	       case XC_EXPR:
 	          free(ops->parameter.expr);
@@ -400,6 +400,20 @@ void free_single(genericptr genobj)
 void reset(objectptr localdata, short mode)
 {
   /* short i; (jdk) */
+
+   XCWindowData *win;
+
+   /* Other windows may show the same page */
+
+   for (win = xobjs.windowlist; win != NULL; win = win->next)
+      if (win != areawin && win->selects > 0 && win->topinstance != NULL &&
+		win->topinstance->thisobject == localdata) {
+	 free(win->selectlist);
+	 win->selectlist = NULL;
+	 win->selects = 0;
+	 win->event_mode = NORMAL_MODE;
+      }
+   if (areawin != NULL) redraw_other_windows(localdata);
 
    if (localdata->polygons != NULL || localdata->labels != NULL)
       destroynets(localdata);
@@ -636,7 +650,7 @@ short objcompare(objectptr obja, objectptr objb)
 	 else if (opsa->type != opsb->type) return False;
 	 switch (opsa->type) {
 	    case XC_STRING:
-	       if (stringcomp(opsa->parameter.string, opsb->parameter.string))
+	       if (stringcomp(unlinkparam(opsa->parameter.string), unlinkparam(opsb->parameter.string)))
 		  return False;
 	       break;
 	    case XC_EXPR:
@@ -945,6 +959,8 @@ Boolean xc_variable_expand(char *filename, int nchars)
 #ifdef TCL_WRAPPER
       /* Interpret as a Tcl variable */
       varsub = (char *)Tcl_GetVar(xcinterp, varpos + 1, TCL_NAMESPACE_ONLY);
+      if (varsub == NULL)	/* When called from inside of a namespace */
+	 varsub = (char *)Tcl_GetVar(xcinterp, varpos + 1, TCL_GLOBAL_ONLY);
 #else
       /* Interpret as an environment variable */
       varsub = (char *)getenv((const char *)(varpos + 1));
@@ -1431,7 +1447,7 @@ void importfromlibrary(short mode, char *libname, char *objname)
 	 while (isspace(*tptr)) tptr++;
 	 if (!strncmp(tptr, "Version:", 8)) {
 	    tptr += 9;
-	    sscanf(tptr, "%20s", version);
+	    sscanf(tptr, "%19s", version);
 	    ridnewline(version);
 	 }
 	 else if (!strncmp(tptr, "Library", 7)) {
@@ -2325,7 +2341,7 @@ Boolean loadfile(short mode, int libnum)
 	 if (strstr(pdchar, "PS-Adobe") != NULL)
 	    temppmode = (strstr(temp, "EPSF") != NULL) ? 0 : 1;
          else if (!strcmp(pdchar, "Version:"))
-	    sscanf(temp, "%*c%*s %20s", version);
+	    sscanf(temp, "%*c%*s %19s", version);
 	 else if (!strcmp(pdchar, "BusCharacter:")) {
 	    char buschar;
 	    if (sscanf(temp, "%*c%*s %c", &buschar) == 1)
@@ -5217,6 +5233,8 @@ void setfile(xcWidget button, xcWidget fnamewidget, caddr_t clientdata)
 
 void incr_changes(objectptr thisobj)
 {
+   redraw_other_windows(thisobj);
+
    /* It is assumed that empty pages are meant to be that way */
    /* and are not to be saved, so changes are marked as zero. */
 
@@ -6623,7 +6641,7 @@ void printobjectparams(FILE *ps, objectptr localdata)
 	    free(ps_expr);
 	    break;
 	 case XC_STRING:
-	    segs = writelabelsegs(ps, &stcount, ops->parameter.string);
+	    segs = writelabelsegs(ps, &stcount, unlinkparam(ops->parameter.string));
 	    if (segs == 0) {
 	       /* When writing object parameters, we cannot allow a */
 	       /* NULL value.  Instead, print an empty string ().   */
@@ -6736,7 +6754,7 @@ short printparams(FILE *ps, objinstptr sinst, short stcount)
 
          switch (ops->type) {
 	    case XC_STRING:
-	       segs = writelabelsegs(ps, &loccount, ops->parameter.string);
+	       segs = writelabelsegs(ps, &loccount, unlinkparam(ops->parameter.string));
 	       if (segs == 0) {
 		  /* When writing object parameters, we cannot allow a	*/
 		  /* NULL value.  Instead, print an empty string ().	*/

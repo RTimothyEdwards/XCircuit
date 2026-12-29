@@ -203,6 +203,27 @@ stringpart *splitstring(int tpos, stringpart **strtop, objinstptr localinst)
 }
 
 /*----------------------------------------------------------------------*/
+/* The end of a parameter is linked to the rest of the label while the	*/
+/* label is read (see linkstring()).  The link stays if reading stops	*/
+/* inside the parameter, for example at the text cursor.  Then the	*/
+/* parameter does not end where it should.  Remove the link before the	*/
+/* string of a parameter is used by itself, and always before it is	*/
+/* freed, because otherwise a part of the label is freed with it.	*/
+/*----------------------------------------------------------------------*/
+
+stringpart *unlinkparam(stringpart *string)
+{
+   stringpart *strptr;
+
+   for (strptr = string; strptr != NULL; strptr = strptr->nextpart)
+      if (strptr->type == PARAM_END) {
+	 strptr->nextpart = NULL;
+	 break;
+      }
+   return string;
+}
+
+/*----------------------------------------------------------------------*/
 /* Get the next string part, linking to a parameter if necessary	*/
 /*----------------------------------------------------------------------*/
 
@@ -1574,7 +1595,7 @@ stringpart *stringcopyback(stringpart *string, objinstptr thisinst)
 	       Fprintf(stderr, "Error:  Bad parameter %s encountered!\n", key);
 	    }
 	    else if (pparam->type == XC_STRING) {
-	       freelabel(pparam->parameter.string);
+	       freelabel(unlinkparam(pparam->parameter.string));
 	       pparam->parameter.string = curtop;
 	       key = NULL;
 	    }
@@ -2114,7 +2135,8 @@ TextExtents ULength(labelptr drawlabel, objinstptr localinst,
    short *tabstops = NULL;
    short tabno, numtabs = 0;
    short linenum = 0;
-   Boolean dobreak = FALSE;
+   Boolean dobreak = FALSE, lineend = FALSE;
+   int lasttype = -1;
 #ifdef HAVE_CAIRO
    fontinfo *font = NULL;
 #endif /* HAVE_CAIRO */
@@ -2161,6 +2183,17 @@ TextExtents ULength(labelptr drawlabel, objinstptr localinst,
 	    ykern = 0.0;
 	    break;
 	 case RETURN:
+
+	    /* A position to the right of a line is at its end.  If the	*/
+	    /* line ends with a parameter, it is inside the parameter.	*/
+
+	    if ((tlinfo != NULL) && (tlinfo->tbreak != NULL) &&
+			(retext.base <= tbreak.y)) {
+	       lineend = TRUE;
+	       dobreak = TRUE;
+	       if (lasttype == PARAM_END && locpos > 1) locpos--;
+	       break;
+	    }
 	    if (tlinfo != NULL) {
 	       if (tlinfo->padding == NULL) {
 	          stringpart *nextret = strptr;
@@ -2309,9 +2342,11 @@ TextExtents ULength(labelptr drawlabel, objinstptr localinst,
 	    break;
       }
 
+      if (lineend) break;
       if (strptr->type != TEXT_STRING) locpos++;
       if (dostop && (locpos >= dostop)) break;
       if (dobreak) break;
+      lasttype = strptr->type;
    }
    if (tabstops != NULL) free(tabstops);
 
@@ -2338,7 +2373,7 @@ TextExtents ULength(labelptr drawlabel, objinstptr localinst,
 
    if ((tlinfo != NULL) && (tlinfo->tbreak != NULL)) {
       int slen = stringlength(drawlabel->string, True, localinst);
-      if ((tbreak.x - lasttotal) < (xtotal - tbreak.x))
+      if (!lineend && ((tbreak.x - lasttotal) < (xtotal - tbreak.x)))
 	 locpos = lastpos + 1;
       if (locpos < 1) locpos = 1;
       else if (locpos > slen) locpos = slen;

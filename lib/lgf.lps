@@ -6,22 +6,18 @@
 
 % Depend VDIFF source
 % Depend IDIFF source arrowhead
-% Depend STAIRS VDIFF
-% Depend NFET7F NFET7T
-% Depend PFET7F PFET7T
+% Depend STAIRS source
 % Depend NPN1 arrowhead
+% Depend NPN2 arrowhead
 % Depend PNP1 arrowhead
+% Depend PNP2 arrowhead
 % Depend ARROW1 arrowhead
 % Depend ARROW2 arrowhead
 % Depend MMETER arrowhead
-% Depend ISCOPE MMETER
+% Depend ISCOPE arrowhead
 % Depend GINST1 arrowhead
 % Depend SW2 arrowhead
 % Depend SW4 arrowhead
-% Depend NFET5 NFET7T
-% Depend PFET5 PFET7T
-% Depend PFET6 PFET7F
-% Depend PULSE SWITCH
 
 % XCircuitLib library objects
 /source {
@@ -33,10 +29,36 @@ endgate
 } def
 
 /VDIFF {
-begingate
+<< /@internal_resistance (50) /@shape_of_waveform (DC) (lindex {DC Pulse Sine} 0) pop /@value (0)
+/@initial_voltage (0) /@pulsed_voltage (5) /@delay_time (600u)
+/@rise_time (300u) /@fall_time (300u) /@pulse_width (600u) /@period (2m)
+/@reset_delay (0) /@offset_voltage (2.5) /@amplitude (1) /@frequency (1k)
+/@phase (0) /@delay (0) /@reset_voltage_on_pin_capacitor_plus (default)
+/@pin_capacitance_plus (default)
+/@reset_voltage_on_pin_capacitor_minus (default)
+/@pin_capacitance_minus (default) >> begingate
 1.00 0 0 0 source
 (+) {/Symbol cf} 2 5 0 1.00 0 18 label
 (-) {/Symbol cf} 2 5 0 1.00 0 -18 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(2) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+0.180 0.545 0.341 scb
+mark @pin_capacitance_minus (Pin Capacitance -=) {CR}
+@reset_voltage_on_pin_capacitor_minus (Reset Voltage on Pin Capacitor -=) {CR}
+@pin_capacitance_plus (Pin Capacitance +=) {CR}
+@reset_voltage_on_pin_capacitor_plus (Reset Voltage on Pin Capacitor +=) {CR}
+@delay (Delay=) {CR} @phase (Phase=) {CR} @frequency (Frequency=) {CR}
+@amplitude (Amplitude=) {CR} @offset_voltage (Offset Voltage=) {CR}
+@reset_delay (Reset delay=) {CR} @period (Period=) {CR} @pulse_width
+(Pulse Width=) {CR} @fall_time (Fall Time=) {CR} @rise_time (Rise Time=) {CR}
+@delay_time (Delay Time=) {CR} @pulsed_voltage (Pulsed Voltage=) {CR}
+@initial_voltage (Initial Voltage=) {CR} @shape_of_waveform
+(Shape of Waveform=) {CR} @internal_resistance (Internal Resistance=) {CR}
+@value (DC Voltage=) {CR} (chipmunk:VDIFF 1=%p1 2=%p2) {/Times-Roman cf} ctmk
+12 0 1.00 -244 -166 infolabel
+0.647 0.165 0.165 scb
+mark (V) @value ( ) @shape_of_waveform {/Times-Roman cf} ctmk 20 0 0.70 40 0 label
 endgate
 } def
 
@@ -51,21 +73,73 @@ endgate
 } def
 
 /IDIFF {
-begingate
+<< /@crowbar_voltage (100m) /@shape_of_waveform (DC) (lindex {DC Pulse Sine} 0) pop /@value (1n)
+/@initial_current (0) /@pulsed_current (100n) /@delay_time (600u)
+/@rise_time (300u) /@fall_time (300u) /@pulse_width (600u) /@period (2m)
+/@reset_delay (0) /@offset_current (5n) /@amplitude (1n) /@frequency (1k)
+/@phase (0) /@delay (0) /@reset_voltage_on_pin_capacitor_plus (default)
+/@pin_capacitance_plus (default)
+/@reset_voltage_on_pin_capacitor_minus (default)
+/@pin_capacitance_minus (default) >> begingate
 1 0.75 0 20 0 -8 2 polygon
 1.00 0 0 0 source
 0.80 180 0 -20 arrowhead
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(2) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+0.180 0.545 0.341 scb
+mark @pin_capacitance_minus (Pin Capacitance -=) {CR}
+@reset_voltage_on_pin_capacitor_minus (Reset Voltage on Pin Capacitor -=) {CR}
+@pin_capacitance_plus (Pin Capacitance +=) {CR}
+@reset_voltage_on_pin_capacitor_plus (Reset Voltage on Pin Capacitor +=) {CR}
+@delay (Delay=) {CR} @phase (Phase=) {CR} @frequency (Frequency=) {CR}
+@amplitude (Amplitude=) {CR} @offset_current (Offset Current=) {CR}
+@reset_delay (Reset delay=) {CR} @period (Period=) {CR} @pulse_width
+(Pulse Width=) {CR} @fall_time (Fall Time=) {CR} @rise_time (Rise Time=) {CR}
+@delay_time (Delay Time=) {CR} @pulsed_current (Pulsed Current=) {CR}
+@initial_current (Initial Current=) {CR} @shape_of_waveform
+(Shape of waveform=) {CR} @crowbar_voltage (Crowbar Voltage=) {CR} @value
+(DC Current=) {CR} (chipmunk:IDIFF 1=%p1 2=%p2) {/Times-Roman cf} ctmk 12 0
+1.00 -244 -166 infolabel
+0.647 0.165 0.165 scb
+mark (A) @value ( ) @shape_of_waveform {/Times-Roman cf} ctmk 20 0 0.70 40 0 label
 endgate
 } def
 
 /STAIRS {
-begingate
-1.00 0 0 0 VDIFF
+<< /@internal_resistance (50) /@type_of_source (Stairstep)
+/@starting_voltage (0) /@ending_voltage (5) /@number_of_steps (5)
+/@time_per_step (600u) /@rise_fall_time (300u) /@initial_delay (default)
+/@reset_voltage_on_pin_capacitor_plus (default)
+/@pin_capacitance_plus (default)
+/@reset_voltage_on_pin_capacitor_minus (default)
+/@pin_capacitance_minus (default) >> begingate
+1.00 0 0 0 source
+(+) {/Symbol cf} 2 5 0 1.00 0 18 label
+(-) {/Symbol cf} 2 5 0 1.00 0 -18 label
 (S) {/Helvetica-Bold cf} 2 21 0 0.50 0 0 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(2) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+0.180 0.545 0.341 scb
+mark @pin_capacitance_minus (Pin Capacitance -=) {CR}
+@reset_voltage_on_pin_capacitor_minus (Reset Voltage on Pin Capacitor -=) {CR}
+@pin_capacitance_plus (Pin Capacitance +=) {CR}
+@reset_voltage_on_pin_capacitor_plus (Reset Voltage on Pin Capacitor +=) {CR}
+@initial_delay (Initial delay=) {CR} @rise_fall_time (Rise/Fall time=) {CR}
+@time_per_step (Time per step=) {CR} @number_of_steps (Number of Steps=) {CR}
+@ending_voltage (Ending Voltage=) {CR} @starting_voltage (Starting Voltage=)
+{CR} @type_of_source (Type of source=) {CR} @internal_resistance
+(Internal Resistance=) {CR} (chipmunk:STAIRS 1=%p1 2=%p2) {/Times-Roman cf}
+ctmk 12 0 1.00 -244 -166 infolabel
 endgate
 } def
 
 /NFET7T {
+<< /@mult (1) /@gate_voltage_on_reset (default)
+/@drain_voltage_on_reset (default) /@source_voltage_on_reset (default)
+/@width (6) /@length (4) /@source_area (default) /@drain_area (default)
+/@na_offset (default) /@mu_offset (default) /@qss_offset (default) >>
 begingate
 1 1.00 -36 -28 -36 28 2 polygon
 1 1.00 -36 0 -64 0 2 polygon
@@ -78,10 +152,24 @@ begingate
 (spice:M%i %pD %pG %pS GND nmos) {/Times-Roman cf} 2 4 0 1.00 -244 -139 
 infolabel
 (sim:n %pG %pS %pD) {/Times-Roman cf} 2 4 0 1.00 -244 -187 infolabel
+0.180 0.545 0.341 scb
+mark @qss_offset (Qss Offset=) {CR} @mu_offset (Mu Offset=) {CR} @na_offset
+(Na Offset=) {CR} @drain_area (Drain Area=) {CR} @source_area (Source Area=)
+{CR} @source_voltage_on_reset (Source Voltage On Reset=) {CR}
+@drain_voltage_on_reset (Drain Voltage On Reset=) {CR} @gate_voltage_on_reset
+(Gate Voltage On Reset=) {CR} @length (L=) {CR} @width (W=) {CR} @mult (M=)
+{CR} (chipmunk:NFET7T 1=%pG 2=%pD 3=%pS) {/Times-Roman cf} ctmk 12 0 1.00 -244
+-219 infolabel
+0.647 0.165 0.165 scb
+mark @length (/) @width (x) @mult {/Times-Roman cf} ctmk 20 0 0.70 16 0 label
 endgate
 } def
 
 /PFET7T {
+<< /@mult (1) /@gate_voltage_on_reset (default)
+/@drain_voltage_on_reset (default) /@source_voltage_on_reset (default)
+/@width (6) /@length (4) /@source_area (default) /@drain_area (default)
+/@na_offset (default) /@mu_offset (default) /@qss_offset (default) >>
 begingate
 1 1.00 -36 -28 -36 28 2 polygon
 1 1.00 -52 0 -64 0 2 polygon
@@ -95,13 +183,30 @@ begingate
 (spice:M%i %pD %pG %pS Vdd pmos) {/Times-Roman cf} 2 4 0 1.00 -196 -139 
 infolabel
 (sim:p %pG %pS %pD) {/Times-Roman cf} 2 4 0 1.00 -196 -187 infolabel
+0.180 0.545 0.341 scb
+mark @qss_offset (Qss Offset=) {CR} @mu_offset (Mu Offset=) {CR} @na_offset
+(Na Offset=) {CR} @drain_area (Drain Area=) {CR} @source_area (Source Area=)
+{CR} @source_voltage_on_reset (Source Voltage On Reset=) {CR}
+@drain_voltage_on_reset (Drain Voltage On Reset=) {CR} @gate_voltage_on_reset
+(Gate Voltage On Reset=) {CR} @length (L=) {CR} @width (W=) {CR} @mult (M=)
+{CR} (chipmunk:PFET7T 1=%pG 2=%pS 3=%pD) {/Times-Roman cf} ctmk 12 0 1.00 -244
+-219 infolabel
+0.647 0.165 0.165 scb
+mark @length (/) @width (x) @mult {/Times-Roman cf} ctmk 20 0 0.70 16 0 label
 endgate
 } def
 
 /NFET7F {
+<< /@mult (1) /@gate_voltage_on_reset (default)
+/@drain_voltage_on_reset (default) /@source_voltage_on_reset (default)
+/@well_voltage_on_reset (default) /@width (6) /@length (4)
+/@source_area (default) /@drain_area (default) /@well_area (default)
+/@na_offset (default) /@mu_offset (default) /@qss_offset (default) >>
 begingate
 1 1.00 -24 0 16 0 2 polygon
-1.00 0 0 0 NFET7T
+1 1.00 -36 -28 -36 28 2 polygon
+1 1.00 -36 0 -64 0 2 polygon
+1 1.00 0 -64 0 -28 -24 -28 -24 28 0 28 0 64 6 polygon
 1.000 0.000 0.000 scb
 (G) {/Helvetica cf} 2 7 0 1.00 -64 0 pinlabel
 (S) {/Helvetica cf} 2 13 0 1.00 0 -64 pinlabel
@@ -111,13 +216,33 @@ begingate
 (spice:M%i %pD %pG %pS %pB nmos) {/Times-Roman cf} 2 4 0 1.00 -244 -139 
 infolabel
 (sim:n %pG %pS %pD) {/Times-Roman cf} 2 4 0 1.00 -244 -187 infolabel
+0.180 0.545 0.341 scb
+mark @qss_offset (Qss Offset=) {CR} @mu_offset (Mu Offset=) {CR} @na_offset
+(Na Offset=) {CR} @well_area (Well Area=) {CR} @drain_area (Drain Area=) {CR}
+@source_area (Source Area=) {CR} @well_voltage_on_reset
+(Well Voltage On Reset=) {CR} @source_voltage_on_reset
+(Source Voltage On Reset=) {CR} @drain_voltage_on_reset
+(Drain Voltage On Reset=) {CR} @gate_voltage_on_reset (Gate Voltage On Reset=)
+{CR} @length (L=) {CR} @width (W=) {CR} @mult (M=) {CR}
+(chipmunk:NFET7F 1=%pG 2=%pD 3=%pS 4=%pB) {/Times-Roman cf} ctmk 12 0 1.00
+-244 -219 infolabel
+0.647 0.165 0.165 scb
+mark @length (/) @width (x) @mult {/Times-Roman cf} ctmk 20 0 0.70 24 -22 label
 endgate
 } def
 
 /PFET7F {
+<< /@mult (1) /@gate_voltage_on_reset (default)
+/@drain_voltage_on_reset (default) /@source_voltage_on_reset (default)
+/@well_voltage_on_reset (default) /@width (6) /@length (4)
+/@source_area (default) /@drain_area (default) /@well_area (default)
+/@na_offset (default) /@mu_offset (default) /@qss_offset (default) >>
 begingate
 1 1.00 -24 0 16 0 2 polygon
-1.00 0 0 0 PFET7T
+1 1.00 -36 -28 -36 28 2 polygon
+1 1.00 -52 0 -64 0 2 polygon
+1 1.00 0 -64 0 -28 -24 -28 -24 28 0 28 0 64 6 polygon
+1 1.00 -44 0 8 0.00 360.00 xcarc
 1.000 0.000 0.000 scb
 (S) {/Helvetica cf} 2 9 0 1.00 0 64 pinlabel
 (D) {/Helvetica cf} 2 13 0 1.00 0 -64 pinlabel
@@ -127,6 +252,18 @@ begingate
 (spice:M%i %pD %pG %pS %pB pmos) {/Times-Roman cf} 2 4 0 1.00 -196 -139 
 infolabel
 (sim:p %pG %pS %pD) {/Times-Roman cf} 2 4 0 1.00 -196 -187 infolabel
+0.180 0.545 0.341 scb
+mark @qss_offset (Qss Offset=) {CR} @mu_offset (Mu Offset=) {CR} @na_offset
+(Na Offset=) {CR} @well_area (Well Area=) {CR} @drain_area (Drain Area=) {CR}
+@source_area (Source Area=) {CR} @well_voltage_on_reset
+(Well Voltage On Reset=) {CR} @source_voltage_on_reset
+(Source Voltage On Reset=) {CR} @drain_voltage_on_reset
+(Drain Voltage On Reset=) {CR} @gate_voltage_on_reset (Gate Voltage On Reset=)
+{CR} @length (L=) {CR} @width (W=) {CR} @mult (M=) {CR}
+(chipmunk:PFET7F 1=%pG 2=%pS 3=%pD 4=%pB) {/Times-Roman cf} ctmk 12 0 1.00
+-244 -219 infolabel
+0.647 0.165 0.165 scb
+mark @length (/) @width (x) @mult {/Times-Roman cf} ctmk 20 0 0.70 24 -22 label
 endgate
 } def
 
@@ -152,58 +289,190 @@ endgate
 } def
 
 /NPN1 {
-begingate
+<< /@mult (1) /@base_voltage_on_reset (default)
+/@base_to_substrate_capacitance (default)
+/@collector_voltage_on_reset (default)
+/@collector_to_substrate_capacitance (default)
+/@emitter_voltage_on_reset (default)
+/@emitter_to_substrate_capacitance (default)
+/@base_to_emitter_capacitance (default)
+/@base_to_collector_capacitance (default) /@forward_gain (default)
+/@reverse_gain (default) /@is (default) /@kt_q (default)
+/@crowbar_voltage (default) >> begingate
 1 1.00 -16 0 -32 0 2 polygon
 1 1.00 -16 48 -16 -48 2 polygon
 1 1.00 32 48 -16 22 2 polygon
-1 1.00 32 48 32 64 2 polygon
 1 1.00 32 -48 -16 -22 2 polygon
-1 1.00 32 -48 32 -64 2 polygon
 1.00 120 32 -48 arrowhead
 1.000 0.000 0.000 scb
-(C) {/Times-Roman cf} 2 9 0 1.00 32 64 pinlabel
+(C) {/Times-Roman cf} 2 9 0 1.00 32 48 pinlabel
 (B) {/Times-Roman cf} 2 7 0 1.00 -32 0 pinlabel
-(E) {/Times-Roman cf} 2 13 0 1.00 32 -64 pinlabel
+(E) {/Times-Roman cf} 2 13 0 1.00 32 -48 pinlabel
 0.180 0.545 0.341 scb
 (spice:Q%i %pC %pB %pE npn) {/Times-Roman cf} 2 4 0 1.00 -244 -139 infolabel
 (sim:b %pB %pE %pC) {/Times-Roman cf} 2 4 0 1.00 -244 -187 infolabel
+0.180 0.545 0.341 scb
+mark @crowbar_voltage (Crowbar Voltage=) {CR} @kt_q (Kt/q=) {CR} @is (Is=)
+{CR} @reverse_gain (Reverse gain=) {CR} @forward_gain (Forward gain=) {CR}
+@base_to_collector_capacitance (Base to Collector Capacitance=) {CR}
+@base_to_emitter_capacitance (Base to Emitter Capacitance=) {CR}
+@emitter_to_substrate_capacitance (Emitter to Substrate Capacitance=) {CR}
+@emitter_voltage_on_reset (Emitter Voltage on Reset=) {CR}
+@collector_to_substrate_capacitance (Collector to Substrate Capacitance=) {CR}
+@collector_voltage_on_reset (Collector Voltage on Reset=) {CR}
+@base_to_substrate_capacitance (Base to Substrate Capacitance=) {CR}
+@base_voltage_on_reset (Base Voltage on Reset=) {CR} @mult (M=) {CR}
+(chipmunk:NPN1 1=%pB 2=%pC 3=%pE) {/Times-Roman cf} ctmk 12 0 1.00 -244 -219
+infolabel
+endgate
+} def
+
+/NPN2 {
+<< /@mult (1) /@base_voltage_on_reset (default)
+/@base_to_substrate_capacitance (default)
+/@collector_voltage_on_reset (default)
+/@collector_to_substrate_capacitance (default)
+/@emitter_voltage_on_reset (default)
+/@emitter_to_substrate_capacitance (default)
+/@base_to_emitter_capacitance (default)
+/@base_to_collector_capacitance (default) /@forward_gain (default)
+/@reverse_gain (default) /@is (default) /@kt_q (default)
+/@crowbar_voltage (default) /@va (default) >> begingate
+1 1.00 -16 0 -32 0 2 polygon
+1 1.00 -16 48 -16 -48 2 polygon
+1 1.00 32 48 -16 22 2 polygon
+1 1.00 32 -48 -16 -22 2 polygon
+1.00 120 32 -48 arrowhead
+1.000 0.000 0.000 scb
+(C) {/Times-Roman cf} 2 9 0 1.00 32 48 pinlabel
+(B) {/Times-Roman cf} 2 7 0 1.00 -32 0 pinlabel
+(E) {/Times-Roman cf} 2 13 0 1.00 32 -48 pinlabel
+0.180 0.545 0.341 scb
+(spice:Q%i %pC %pB %pE npn) {/Times-Roman cf} 2 4 0 1.00 -244 -139 infolabel
+(sim:b %pB %pE %pC) {/Times-Roman cf} 2 4 0 1.00 -244 -187 infolabel
+0.180 0.545 0.341 scb
+mark @va (Va=) {CR} @crowbar_voltage (Crowbar Voltage=) {CR} @kt_q (Kt/q=)
+{CR} @is (Is=) {CR} @reverse_gain (Reverse gain=) {CR} @forward_gain
+(Forward gain=) {CR} @base_to_collector_capacitance
+(Base to Collector Capacitance=) {CR} @base_to_emitter_capacitance
+(Base to Emitter Capacitance=) {CR} @emitter_to_substrate_capacitance
+(Emitter to Substrate Capacitance=) {CR} @emitter_voltage_on_reset
+(Emitter Voltage on Reset=) {CR} @collector_to_substrate_capacitance
+(Collector to Substrate Capacitance=) {CR} @collector_voltage_on_reset
+(Collector Voltage on Reset=) {CR} @base_to_substrate_capacitance
+(Base to Substrate Capacitance=) {CR} @base_voltage_on_reset
+(Base Voltage on Reset=) {CR} @mult (M=) {CR}
+(chipmunk:NPN2 1=%pB 2=%pC 3=%pE) {/Times-Roman cf} ctmk 12 0 1.00 -244 -219
+infolabel
 endgate
 } def
 
 /PNP1 {
-begingate
+<< /@mult (1) /@base_voltage_on_reset (default)
+/@base_to_substrate_capacitance (default)
+/@collector_voltage_on_reset (default)
+/@collector_to_substrate_capacitance (default)
+/@emitter_voltage_on_reset (default)
+/@emitter_to_substrate_capacitance (default)
+/@base_to_emitter_capacitance (default)
+/@base_to_collector_capacitance (default) /@forward_gain (default)
+/@reverse_gain (default) /@is (default) /@kt_q (default)
+/@crowbar_voltage (default) >> begingate
 1 1.00 -16 0 -32 0 2 polygon
 1 1.00 -16 48 -16 -48 2 polygon
 1 1.00 32 48 -16 22 2 polygon
-1 1.00 32 48 32 64 2 polygon
 1 1.00 32 -48 -16 -22 2 polygon
-1 1.00 32 -48 32 -64 2 polygon
 1.00 240 -16 22 arrowhead
 1.000 0.000 0.000 scb
-(C) {/Times-Roman cf} 2 13 0 1.00 32 -64 pinlabel
+(C) {/Times-Roman cf} 2 13 0 1.00 32 -48 pinlabel
 (B) {/Times-Roman cf} 2 7 0 1.00 -32 0 pinlabel
-(E) {/Times-Roman cf} 2 9 0 1.00 32 64 pinlabel
+(E) {/Times-Roman cf} 2 9 0 1.00 32 48 pinlabel
 0.180 0.545 0.341 scb
 (spice:Q%i %pC %pB %pE pnp) {/Times-Roman cf} 2 4 0 1.00 -244 -139 infolabel
+0.180 0.545 0.341 scb
+mark @crowbar_voltage (Crowbar Voltage=) {CR} @kt_q (Kt/q=) {CR} @is (Is=)
+{CR} @reverse_gain (Reverse gain=) {CR} @forward_gain (Forward gain=) {CR}
+@base_to_collector_capacitance (Base to Collector Capacitance=) {CR}
+@base_to_emitter_capacitance (Base to Emitter Capacitance=) {CR}
+@emitter_to_substrate_capacitance (Emitter to Substrate Capacitance=) {CR}
+@emitter_voltage_on_reset (Emitter Voltage on Reset=) {CR}
+@collector_to_substrate_capacitance (Collector to Substrate Capacitance=) {CR}
+@collector_voltage_on_reset (Collector Voltage on Reset=) {CR}
+@base_to_substrate_capacitance (Base to Substrate Capacitance=) {CR}
+@base_voltage_on_reset (Base Voltage on Reset=) {CR} @mult (M=) {CR}
+(chipmunk:PNP1 1=%pB 2=%pC 3=%pE) {/Times-Roman cf} ctmk 12 0 1.00 -244 -171
+infolabel
+endgate
+} def
+
+/PNP2 {
+<< /@mult (1) /@base_voltage_on_reset (default)
+/@base_to_substrate_capacitance (default)
+/@collector_voltage_on_reset (default)
+/@collector_to_substrate_capacitance (default)
+/@emitter_voltage_on_reset (default)
+/@emitter_to_substrate_capacitance (default)
+/@base_to_emitter_capacitance (default)
+/@base_to_collector_capacitance (default) /@forward_gain (default)
+/@reverse_gain (default) /@is (default) /@kt_q (default)
+/@crowbar_voltage (default) /@va (default) >> begingate
+1 1.00 -16 0 -32 0 2 polygon
+1 1.00 -16 48 -16 -48 2 polygon
+1 1.00 32 48 -16 22 2 polygon
+1 1.00 32 -48 -16 -22 2 polygon
+1.00 240 -16 22 arrowhead
+1.000 0.000 0.000 scb
+(C) {/Times-Roman cf} 2 13 0 1.00 32 -48 pinlabel
+(B) {/Times-Roman cf} 2 7 0 1.00 -32 0 pinlabel
+(E) {/Times-Roman cf} 2 9 0 1.00 32 48 pinlabel
+0.180 0.545 0.341 scb
+(spice:Q%i %pC %pB %pE pnp) {/Times-Roman cf} 2 4 0 1.00 -244 -139 infolabel
+0.180 0.545 0.341 scb
+mark @va (Va=) {CR} @crowbar_voltage (Crowbar Voltage=) {CR} @kt_q (Kt/q=)
+{CR} @is (Is=) {CR} @reverse_gain (Reverse gain=) {CR} @forward_gain
+(Forward gain=) {CR} @base_to_collector_capacitance
+(Base to Collector Capacitance=) {CR} @base_to_emitter_capacitance
+(Base to Emitter Capacitance=) {CR} @emitter_to_substrate_capacitance
+(Emitter to Substrate Capacitance=) {CR} @emitter_voltage_on_reset
+(Emitter Voltage on Reset=) {CR} @collector_to_substrate_capacitance
+(Collector to Substrate Capacitance=) {CR} @collector_voltage_on_reset
+(Collector Voltage on Reset=) {CR} @base_to_substrate_capacitance
+(Base to Substrate Capacitance=) {CR} @base_voltage_on_reset
+(Base Voltage on Reset=) {CR} @mult (M=) {CR}
+(chipmunk:PNP2 1=%pB 2=%pC 3=%pE) {/Times-Roman cf} ctmk 12 0 1.00 -244 -171
+infolabel
 endgate
 } def
 
 /RESFLOAT {
-begingate
+<< /@value (1k) /@reset_voltage_on_top_pin (default)
+/@top_pin_capacitance (default) /@reset_voltage_on_bottom_pin (default)
+/@bottom_pin_capacitance (default) >> begingate
 1 1.00 0 -48 0 -36 2 polygon
 1 1.00 0 48 0 36 2 polygon
 1 1.00 0 -36 -12 -30 14 -18 -12 -6 14 6 -12 18 12 30 0 36 8 polygon
 1.000 0.000 0.000 scb
-(r.1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
-(r.2) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+(r.1) {/Times-Roman cf} 2 9 0 1.00 0 48 pinlabel
+(r.2) {/Times-Roman cf} 2 13 0 1.00 0 -48 pinlabel
 0.180 0.545 0.341 scb
-(spice:R%i %pr.1 %pr.2 1.0K) {/Times-Roman cf} 2 0 0 1.00 -208 -160 infolabel
+mark @value (spice:R%i %pr.1 %pr.2 ) {/Times-Roman cf} ctmk 0 0 1.00 -208 -160 infolabel
 (sim:r %pr.1 %pr.2) {/Times-Roman cf} 2 0 0 1.00 -208 -208 infolabel
+0.180 0.545 0.341 scb
+mark @bottom_pin_capacitance (Bottom Pin Capacitance=) {CR}
+@reset_voltage_on_bottom_pin (Reset Voltage on Bottom Pin=) {CR}
+@top_pin_capacitance (Top Pin Capacitance=) {CR} @reset_voltage_on_top_pin
+(Reset Voltage on Top Pin=) {CR} @value (Resistance=) {CR}
+(chipmunk:RESFLOAT 1=%pr.1 2=%pr.2) {/Times-Roman cf} ctmk 12 0 1.00 -244 -240
+infolabel
+0.647 0.165 0.165 scb
+mark @value {/Times-Roman cf} ctmk 20 0 0.70 24 0 label
 endgate
 } def
 
 /CAPFLOAT {
-begingate
+<< /@value (300f) /@reset_voltage_on_top_pin (default)
+/@top_pin_capacitance (default) /@reset_voltage_on_bottom_pin (default)
+/@bottom_pin_capacitance (default) >> begingate
 1 1.00 0 -64 0 -6 2 polygon
 1 1.00 0 64 0 6 2 polygon
 1 1.00 -32 -6 32 -6 2 polygon
@@ -212,13 +481,93 @@ begingate
 (c.1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
 (c.2) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
 0.180 0.545 0.341 scb
-(spice:C%i %pc.1 %pc.2 1.0P) {/Times-Roman cf} 2 0 0 1.00 -208 -160 infolabel
+mark @value (spice:C%i %pc.1 %pc.2 ) {/Times-Roman cf} ctmk 0 0 1.00 -208 -160 infolabel
 (sim:c %pc.1 %pc.2) {/Times-Roman cf} 2 0 0 1.00 -208 -208 infolabel
+0.180 0.545 0.341 scb
+mark @bottom_pin_capacitance (Bottom Pin Capacitance=) {CR}
+@reset_voltage_on_bottom_pin (Reset Voltage on Bottom Pin=) {CR}
+@top_pin_capacitance (Top Pin Capacitance=) {CR} @reset_voltage_on_top_pin
+(Reset Voltage on Top Pin=) {CR} @value (Capacitance=) {CR}
+(chipmunk:CAPFLOAT 1=%pc.1 2=%pc.2) {/Times-Roman cf} ctmk 12 0 1.00 -244 -240
+infolabel
+0.647 0.165 0.165 scb
+mark @value {/Times-Roman cf} ctmk 20 0 0.70 38 0 label
+endgate
+} def
+
+/INDFLOAT {
+<< /@value (1u) /@memory_current_on_reset (default)
+/@reset_voltage_on_top_pin (default) /@top_pin_capacitance (default)
+/@reset_voltage_on_bottom_pin (default) /@bottom_pin_capacitance (default) >>
+begingate
+1 1.00 0 64 0 40 2 polygon
+1 1.00 0 -48 0 -32 2 polygon
+1 1.00 0 31 9 -90.00 90.00 xcarc
+1 1.00 0 13 9 -90.00 90.00 xcarc
+1 1.00 0 -5 9 -90.00 90.00 xcarc
+1 1.00 0 -23 9 -90.00 90.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(2) {/Times-Roman cf} 2 13 0 1.00 0 -48 pinlabel
+0.180 0.545 0.341 scb
+mark @bottom_pin_capacitance (Bottom Pin Capacitance=) {CR}
+@reset_voltage_on_bottom_pin (Reset Voltage on Bottom Pin=) {CR}
+@top_pin_capacitance (Top Pin Capacitance=) {CR} @reset_voltage_on_top_pin
+(Reset Voltage on Top Pin=) {CR} @memory_current_on_reset
+(Memory Current on Reset=) {CR} @value (Inductance=) {CR}
+(chipmunk:INDFLOAT 1=%p1 2=%p2) {/Times-Roman cf} ctmk 12 0 1.00 -244 -134
+infolabel
+0.647 0.165 0.165 scb
+mark @value {/Times-Roman cf} ctmk 20 0 0.70 24 4 label
+endgate
+} def
+
+/DTOA {
+<< /@output_resistance (50) /@low_voltage (0) /@high_voltage (5)
+/@rise_time (1n) /@fall_time (1n) /@reset_voltage_on_pin_capacitor (default)
+/@pin_capacitance (default) >> begingate
+1 1.00 -48 0 -24 0 2 polygon
+1 1.00 24 0 48 0 2 polygon
+0 1.00 -24 -28 -24 28 24 0 3 polygon
+249 1.00 -24 -28 -24 28 0 14 0 -14 4 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 4 0 1.00 48 0 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -48 0 pinlabel
+0.180 0.545 0.341 scb
+mark @pin_capacitance (Pin Capacitance=) {CR} @reset_voltage_on_pin_capacitor
+(Reset Voltage on Pin Capacitor=) {CR} @fall_time (Fall time=) {CR} @rise_time
+(Rise time=) {CR} @high_voltage (High voltage=) {CR} @low_voltage
+(Low voltage=) {CR} @output_resistance (Output resistance=) {CR}
+(chipmunk:DTOA 1=%p1 2=%p2) {/Times-Roman cf} ctmk 12 0 1.00 -244 -102
+infolabel
+0.647 0.165 0.165 scb
+mark (V) @high_voltage (/) @low_voltage {/Times-Roman cf} ctmk 29 0 0.70 0 -36 label
+endgate
+} def
+
+/ATOD {
+<< /@low_threshold (1.5) /@high_threshold (3.5) >> begingate
+1 1.00 -48 0 -24 0 2 polygon
+1 1.00 24 0 48 0 2 polygon
+0 1.00 -24 -28 -24 28 24 0 3 polygon
+249 1.00 0 -14 0 14 24 0 3 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -48 0 pinlabel
+(2) {/Times-Roman cf} 2 4 0 1.00 48 0 pinlabel
+0.180 0.545 0.341 scb
+mark @high_threshold (High threshold=) {CR} @low_threshold (Low threshold=)
+{CR} (chipmunk:ATOD 1=%p1 2=%p2) {/Times-Roman cf} ctmk 12 0 1.00 -244 -102
+infolabel
+0.647 0.165 0.165 scb
+mark (V) @high_threshold (/) @low_threshold {/Times-Roman cf} ctmk 29 0 0.70 0 -36 label
 endgate
 } def
 
 /MOSCAP {
-begingate
+<< /@device_model (default) (lindex {default Linear Nonlinear} 0) pop /@total_capacitance_2 (default)
+/@total_capacitance_3 (default) /@vtn (default) /@vtp (default)
+/@kt_qn (default) /@reset_voltage_on_pin (default)
+/@parasitic_capacitance_of_pin (default) >> begingate
 1 1.00 0 4 0 64 2 polygon
 1 1.00 -64 4 64 4 2 polygon
 1 1.00 -64 -4 -8 -4 2 polygon
@@ -230,6 +579,50 @@ begingate
 1 1.00 -48 -44 -24 -44 2 polygon
 1 1.00 -40 -52 -32 -52 2 polygon
 (Vdd) {/Helvetica cf} 2 29 0 0.60 36 -40 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+0.180 0.545 0.341 scb
+mark @parasitic_capacitance_of_pin (Parasitic Capacitance Of Pin=) {CR}
+@reset_voltage_on_pin (Reset Voltage On Pin=) {CR} @kt_qn (Kt/qn=) {CR} @vtp
+(Vtp=) {CR} @vtn (Vtn=) {CR} @total_capacitance_3 (3 Total Capacitance=) {CR}
+@total_capacitance_2 (2 Total Capacitance=) {CR} @device_model (Device Model=)
+{CR} (chipmunk:MOSCAP 1=%p1) {/Times-Roman cf} ctmk 12 0 1.00 -244 -102
+infolabel
+endgate
+} def
+
+/NUMBERS {
+<< /@vdd (default) /@maximum_voltage_change_per_timestep (default)
+/@highest_voltage_permitted (default) /@lowest_voltage_permitted (default)
+/@maximum_timestep (default) /@minimum_timestep_to_relax_accuracy (default)
+/@minimum_timestep_to_abort_simulation (default)
+/@relative_error_tolerance (default) /@epsilon_for_equation_solver (default)
+/@epsilon_for_error_check (default) /@timestep_scaling_factor (default)
+/@maximum_iteration_scaling_factor (default)
+/@maximum_iterations_for_initial_attempt (default)
+/@range_of_optimal_voltage_change (default)
+/@initial_guess_for_zero_volt_node (default) /@node_capacitance (default) >>
+begingate
+0 1.00 -64 -24 -64 24 64 24 64 -24 4 polygon
+(NUMBERS) {/Times-Roman cf} 2 21 0 0.65 0 0 label
+0.180 0.545 0.341 scb
+mark @node_capacitance (Node capacitance=) {CR}
+@initial_guess_for_zero_volt_node (Initial guess for zero volt node=) {CR}
+@range_of_optimal_voltage_change (Range of optimal voltage change=) {CR}
+@maximum_iterations_for_initial_attempt
+(Maximum iterations for initial attempt=) {CR}
+@maximum_iteration_scaling_factor (Maximum iteration scaling factor=) {CR}
+@timestep_scaling_factor (Timestep scaling factor=) {CR}
+@epsilon_for_error_check (Epsilon for error check=) {CR}
+@epsilon_for_equation_solver (Epsilon for equation solver=) {CR}
+@relative_error_tolerance (Relative error tolerance=) {CR}
+@minimum_timestep_to_abort_simulation (Minimum timestep to abort simulation=)
+{CR} @minimum_timestep_to_relax_accuracy (Minimum timestep to relax accuracy=)
+{CR} @maximum_timestep (Maximum timestep=) {CR} @lowest_voltage_permitted
+(Lowest voltage permitted=) {CR} @highest_voltage_permitted
+(Highest voltage permitted=) {CR} @maximum_voltage_change_per_timestep
+(Maximum voltage change per timestep=) {CR} @vdd (Vdd=) {CR}
+(chipmunk:NUMBERS) {/Times-Roman cf} ctmk 12 0 1.00 -244 -102 infolabel
 endgate
 } def
 
@@ -242,22 +635,118 @@ begingate
 endgate
 } def
 
+/DIODE1 {
+<< /@is (default) /@kt_qn (default) /@crowbar_voltage (default)
+/@reset_voltage_on_left_pin (default) /@left_pin_capacitance (default)
+/@reset_voltage_on_right_pin (default) /@right_pin_capacitance (default) >>
+begingate
+1 1.00 0 -48 0 -16 2 polygon
+1 1.00 0 48 0 16 2 polygon
+1 1.00 -18 -16 18 -16 2 polygon
+248 1.00 -18 16 0 -16 18 16 3 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 9 0 1.00 0 48 pinlabel
+(2) {/Times-Roman cf} 2 13 0 1.00 0 -48 pinlabel
+0.180 0.545 0.341 scb
+mark @right_pin_capacitance (Right Pin Capacitance=) {CR}
+@reset_voltage_on_right_pin (Reset Voltage on Right Pin=) {CR}
+@left_pin_capacitance (Left Pin Capacitance=) {CR} @reset_voltage_on_left_pin
+(Reset Voltage on Left Pin=) {CR} @crowbar_voltage (Crowbar Voltage=) {CR}
+@kt_qn (kT/qn=) {CR} @is (Is=) {CR} (chipmunk:DIODE1 1=%p1 2=%p2)
+{/Times-Roman cf} ctmk 12 0 1.00 -244 -102 infolabel
+endgate
+} def
+
 /OPAMP {
+<< /@amplifier_offset_voltage (default)
+/@fraction_of_positive_current_at_output (default)
+/@fraction_of_negative_current_at_output (default)
+/@kt_qn_for_differential_inputs (default) /@diode_leakage_current (default)
+/@vt (default) /@early_voltage (default)
+/@kt_qn_for_non_input_transistors (default)
+/@vset_other_pins_capacitance (default)
+/@vout_vplus_vminus_capacitance (default) /@vplus_vminus_capacitance (default)
+/@vminus_voltage_on_reset (default) /@vminus_node_capacitance (default)
+/@vplus_voltage_on_reset (default) /@vplus_node_capacitance (default)
+/@vset_voltage_on_reset (default) /@vset_node_capacitance (default)
+/@vout_voltage_on_reset (default) /@vout_node_capacitance (default) >>
 begingate
 1 1.00 0 -40 0 -80 2 polygon
 0 1.00 -80 -80 -80 80 80 0 3 polygon
 (-) {/Symbol cf} 2 5 0 1.00 -64 46 label
 (+) {/Symbol cf} 2 5 0 1.00 -64 -46 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -80 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -80 -48 pinlabel
+(3) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+mark @vout_node_capacitance (Vout node capacitance=) {CR}
+@vout_voltage_on_reset (Vout voltage on reset=) {CR} @vset_node_capacitance
+(Vset node capacitance=) {CR} @vset_voltage_on_reset (Vset voltage on reset=)
+{CR} @vplus_node_capacitance (Vplus node capacitance=) {CR}
+@vplus_voltage_on_reset (Vplus voltage on reset=) {CR}
+@vminus_node_capacitance (Vminus node capacitance=) {CR}
+@vminus_voltage_on_reset (Vminus voltage on reset=) {CR}
+@vplus_vminus_capacitance (Vplus - Vminus capacitance=) {CR}
+@vout_vplus_vminus_capacitance (Vout - Vplus,Vminus capacitance=) {CR}
+@vset_other_pins_capacitance (Vset - other pins capacitance=) {CR}
+@kt_qn_for_non_input_transistors (Kt/qn for non-input transistors=) {CR}
+@early_voltage (Early voltage=) {CR} @vt (Vt=) {CR} @diode_leakage_current
+(Diode leakage current=) {CR} @kt_qn_for_differential_inputs
+(Kt/qn for differential inputs=) {CR} @fraction_of_negative_current_at_output
+(Fraction of negative current at output=) {CR}
+@fraction_of_positive_current_at_output
+(Fraction of positive current at output=) {CR} @amplifier_offset_voltage
+(Amplifier offset voltage=) {CR} (chipmunk:OPAMP 1=%p1 2=%p2 3=%p3 4=%p4)
+{/Times-Roman cf} ctmk 12 0 1.00 -244 -166 infolabel
 endgate
 } def
 
 /WRAMP {
+<< /@amplifier_offset_voltage (default)
+/@fraction_of_positive_current_at_output (default)
+/@fraction_of_negative_current_at_output (default)
+/@kt_qn_for_differential_inputs (default) /@diode_leakage_current (default)
+/@vt (default) /@early_voltage (default)
+/@kt_qn_for_non_input_transistors (default)
+/@vset_other_pins_capacitance (default)
+/@vout_vplus_vminus_capacitance (default) /@vplus_vminus_capacitance (default)
+/@vminus_voltage_on_reset (default) /@vminus_node_capacitance (default)
+/@vplus_voltage_on_reset (default) /@vplus_node_capacitance (default)
+/@vset_voltage_on_reset (default) /@vset_node_capacitance (default)
+/@vout_voltage_on_reset (default) /@vout_node_capacitance (default) >>
 begingate
 1 1.00 0 -80 0 -45 2 polygon
 1 1.00 48 0 80 0 2 polygon
 0 1.00 -80 -80 -80 80 48 24 48 -24 4 polygon
 (-) {/Symbol cf} 2 5 0 1.00 -64 46 label
 (+) {/Symbol cf} 2 5 0 1.00 -64 -46 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -80 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -80 -48 pinlabel
+(3) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+mark @vout_node_capacitance (Vout node capacitance=) {CR}
+@vout_voltage_on_reset (Vout voltage on reset=) {CR} @vset_node_capacitance
+(Vset node capacitance=) {CR} @vset_voltage_on_reset (Vset voltage on reset=)
+{CR} @vplus_node_capacitance (Vplus node capacitance=) {CR}
+@vplus_voltage_on_reset (Vplus voltage on reset=) {CR}
+@vminus_node_capacitance (Vminus node capacitance=) {CR}
+@vminus_voltage_on_reset (Vminus voltage on reset=) {CR}
+@vplus_vminus_capacitance (Vplus - Vminus capacitance=) {CR}
+@vout_vplus_vminus_capacitance (Vout - Vplus,Vminus capacitance=) {CR}
+@vset_other_pins_capacitance (Vset - other pins capacitance=) {CR}
+@kt_qn_for_non_input_transistors (Kt/qn for non-input transistors=) {CR}
+@early_voltage (Early voltage=) {CR} @vt (Vt=) {CR} @diode_leakage_current
+(Diode leakage current=) {CR} @kt_qn_for_differential_inputs
+(Kt/qn for differential inputs=) {CR} @fraction_of_negative_current_at_output
+(Fraction of negative current at output=) {CR}
+@fraction_of_positive_current_at_output
+(Fraction of positive current at output=) {CR} @amplifier_offset_voltage
+(Amplifier offset voltage=) {CR} (chipmunk:WRAMP 1=%p1 2=%p2 3=%p3 4=%p4)
+{/Times-Roman cf} ctmk 12 0 1.00 -244 -166 infolabel
 endgate
 } def
 
@@ -276,17 +765,35 @@ endgate
 } def
 
 /MMETER {
-begingate
+<</@_value (-) (xcircuit::simmeter {-32 -32}) pop
+/@decimal_digits (3) /@meter_function (Voltage) (lindex {Voltage Current} 0) pop >> begingate
 1 1.00 -24 -24 -8 -8 2 polygon
 0 1.00 -8 -8 -8 8 8 8 8 -8 4 polygon
 0.75 225 -32 -32 arrowhead
+mark @_value {/Helvetica cf} ctmk 16 0 0.75 16 0 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -32 -32 pinlabel
+0.180 0.545 0.341 scb
+mark @meter_function (Meter Function=) {CR} @decimal_digits (Decimal Digits=)
+{CR} (chipmunk:MMETER 1=%p1) {/Times-Roman cf} ctmk 12 0 1.00 -244 -134
+infolabel
 endgate
 } def
 
 /ISCOPE {
-begingate
+<</@_value (-) (xcircuit::simmeter {-32 -32}) pop
+/@decimal_digits (3) >> begingate
 1 1.00 8 8 32 32 48 32 3 polygon
-1.00 0 0 0 MMETER
+1 1.00 -24 -24 -8 -8 2 polygon
+0 1.00 -8 -8 -8 8 8 8 8 -8 4 polygon
+0.75 225 -32 -32 arrowhead
+mark @_value {/Helvetica cf} ctmk 16 0 0.75 16 -8 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -32 -32 pinlabel
+(2) {/Times-Roman cf} 2 4 0 1.00 48 32 pinlabel
+0.180 0.545 0.341 scb
+mark @decimal_digits (Decimal Digits=) {CR} (chipmunk:ISCOPE 1=%p1 2=%p2)
+{/Times-Roman cf} ctmk 12 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -297,6 +804,7 @@ begingate
 1.000 0.000 0.000 scb
 (out) {/Times-Roman cf} 2 4 0 1.00 -48 0 pinlabel
 (out) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(out) {/Times-Roman cf} 2 4 0 1.00 -80 0 pinlabel
 endgate
 } def
 
@@ -347,6 +855,12 @@ begingate
 257 1.00 -16 16 4 0.00 360.00 xcarc
 257 1.00 16 16 4 0.00 360.00 xcarc
 -0.60 340 -15 12 arrowhead
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 13 0 1.00 0 -32 pinlabel
+(1) {/Times-Roman cf} 2 7 0 1.00 -16 16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 16 16 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:SW2 1=%p1 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -364,24 +878,121 @@ begingate
 257 1.00 -48 -16 4 0.00 360.00 xcarc
 0.60 200 17 -12 arrowhead
 0.60 200 -47 -11 arrowhead
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -32 32 pinlabel
+(1) {/Times-Roman cf} 2 7 0 1.00 -48 -16 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -16 -16 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 32 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 16 -16 pinlabel
+(6) {/Times-Roman cf} 2 4 0 1.00 48 -16 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:SW4 1=%p1 3=%p3 4=%p4 6=%p6) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
 /NFET5 {
-begingate
-1.00 0 0 0 NFET7T
+<< /@mult (1) /@gate_voltage_on_reset (default)
+/@gate_to_substrate_capacitance (default) /@drain_voltage_on_reset (default)
+/@drain_to_substrate_capacitance (default) /@source_voltage_on_reset (default)
+/@source_to_substrate_capacitance (default)
+/@gate_to_drain_capacitance (default) /@gate_to_source_capacitance (default)
+/@wl (1) /@vt (default) /@beta (default) /@kappa (default) /@kt_q (default)
+/@early_effect_v0 (default) >> begingate
+1 1.00 -36 -28 -36 28 2 polygon
+1 1.00 -36 0 -64 0 2 polygon
+1 1.00 0 -64 0 -28 -24 -28 -24 28 0 28 0 64 6 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(2) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(3) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+0.180 0.545 0.341 scb
+mark @early_effect_v0 (Early Effect V0=) {CR} @kt_q (kT/q=) {CR} @kappa
+(Kappa=) {CR} @beta (Beta=) {CR} @vt (Vt=) {CR} @gate_to_source_capacitance
+(Gate to Source Capacitance=) {CR} @gate_to_drain_capacitance
+(Gate to Drain Capacitance=) {CR} @source_to_substrate_capacitance
+(Source To Substrate Capacitance=) {CR} @source_voltage_on_reset
+(Source Voltage On Reset=) {CR} @drain_to_substrate_capacitance
+(Drain To Substrate Capacitance=) {CR} @drain_voltage_on_reset
+(Drain Voltage On Reset=) {CR} @gate_to_substrate_capacitance
+(Gate To Substrate Capacitance=) {CR} @gate_voltage_on_reset
+(Gate Voltage On Reset=) {CR} @wl (W/L=) {CR} @mult (M=) {CR}
+(chipmunk:NFET5 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} ctmk 12 0 1.00 -244 -166
+infolabel
+0.647 0.165 0.165 scb
+mark @wl (x W/L=) @mult {/Times-Roman cf} ctmk 20 0 0.70 16 0 label
 endgate
 } def
 
 /PFET5 {
-begingate
-1.00 0 0 0 PFET7T
+<< /@mult (1) /@gate_voltage_on_reset (default)
+/@gate_to_substrate_capacitance (default) /@drain_voltage_on_reset (default)
+/@drain_to_substrate_capacitance (default) /@source_voltage_on_reset (default)
+/@source_to_substrate_capacitance (default)
+/@gate_to_drain_capacitance (default) /@gate_to_source_capacitance (default)
+/@wl (1) /@vt (default) /@beta (default) /@kappa (default) /@kt_q (default)
+/@early_effect_v0 (default) >> begingate
+1 1.00 -36 -28 -36 28 2 polygon
+1 1.00 -52 0 -64 0 2 polygon
+1 1.00 0 -64 0 -28 -24 -28 -24 28 0 28 0 64 6 polygon
+1 1.00 -44 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(2) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(3) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+0.180 0.545 0.341 scb
+mark @early_effect_v0 (Early Effect V0=) {CR} @kt_q (kT/q=) {CR} @kappa
+(Kappa=) {CR} @beta (Beta=) {CR} @vt (Vt=) {CR} @gate_to_source_capacitance
+(Gate to Source Capacitance=) {CR} @gate_to_drain_capacitance
+(Gate to Drain Capacitance=) {CR} @source_to_substrate_capacitance
+(Source To Substrate Capacitance=) {CR} @source_voltage_on_reset
+(Source Voltage On Reset=) {CR} @drain_to_substrate_capacitance
+(Drain To Substrate Capacitance=) {CR} @drain_voltage_on_reset
+(Drain Voltage On Reset=) {CR} @gate_to_substrate_capacitance
+(Gate To Substrate Capacitance=) {CR} @gate_voltage_on_reset
+(Gate Voltage On Reset=) {CR} @wl (W/L=) {CR} @mult (M=) {CR}
+(chipmunk:PFET5 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} ctmk 12 0 1.00 -244 -166
+infolabel
+0.647 0.165 0.165 scb
+mark @wl (x W/L=) @mult {/Times-Roman cf} ctmk 20 0 0.70 16 0 label
 endgate
 } def
 
 /PFET6 {
-begingate
-1.00 0 0 0 PFET7F
+<< /@mult (1) /@gate_voltage_on_reset (default)
+/@gate_to_substrate_capacitance (default) /@drain_voltage_on_reset (default)
+/@drain_to_substrate_capacitance (default) /@source_voltage_on_reset (default)
+/@source_to_substrate_capacitance (default) /@well_voltage_on_reset (default)
+/@well_to_substrate_capacitance (default)
+/@gate_to_drain_capacitance (default) /@gate_to_source_capacitance (default)
+/@wl (1) /@vt (default) /@beta (default) /@kappa (default) /@kt_q (default)
+/@early_effect_v0 (default) >> begingate
+1 1.00 -24 0 16 0 2 polygon
+1 1.00 -36 -28 -36 28 2 polygon
+1 1.00 -52 0 -64 0 2 polygon
+1 1.00 0 -64 0 -28 -24 -28 -24 28 0 28 0 64 6 polygon
+1 1.00 -44 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(2) {/Times-Roman cf} 2 9 0 1.00 0 64 pinlabel
+(3) {/Times-Roman cf} 2 13 0 1.00 0 -64 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 16 0 pinlabel
+0.180 0.545 0.341 scb
+mark @early_effect_v0 (Early Effect V0=) {CR} @kt_q (kT/q=) {CR} @kappa
+(Kappa=) {CR} @beta (Beta=) {CR} @vt (Vt=) {CR} @gate_to_source_capacitance
+(Gate to Source Capacitance=) {CR} @gate_to_drain_capacitance
+(Gate to Drain Capacitance=) {CR} @well_to_substrate_capacitance
+(Well To Substrate Capacitance=) {CR} @well_voltage_on_reset
+(Well Voltage On Reset=) {CR} @source_to_substrate_capacitance
+(Source To Substrate Capacitance=) {CR} @source_voltage_on_reset
+(Source Voltage On Reset=) {CR} @drain_to_substrate_capacitance
+(Drain To Substrate Capacitance=) {CR} @drain_voltage_on_reset
+(Drain Voltage On Reset=) {CR} @gate_to_substrate_capacitance
+(Gate To Substrate Capacitance=) {CR} @gate_voltage_on_reset
+(Gate Voltage On Reset=) {CR} @wl (W/L=) {CR} @mult (M=) {CR}
+(chipmunk:PFET6 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} ctmk 12 0 1.00 -244
+-166 infolabel
+0.647 0.165 0.165 scb
+mark @wl (x W/L=) @mult {/Times-Roman cf} ctmk 20 0 0.70 24 -22 label
 endgate
 } def
 
@@ -396,6 +1007,12 @@ begingate
 1 1.00 8 -32 24 -16 32 0 -8 -32 spline
 1 1.00 -32 16 -64 16 2 polygon
 1 1.00 -32 -16 -64 -16 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NOR 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -409,6 +1026,12 @@ begingate
 1 1.00 8 -32 24 -16 32 0 -8 -32 spline
 1 1.00 -32 16 -64 16 2 polygon
 1 1.00 -32 -16 -64 -16 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:OR 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -421,6 +1044,12 @@ begingate
 1 1.00 24 32 32 16 32 0 8 32 spline
 1 1.00 8 32 -32 32 -32 -32 8 -32 4 polygon
 1 1.00 40 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NAND 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -432,6 +1061,12 @@ begingate
 1 1.00 -32 -16 -64 -16 2 polygon
 1 1.00 24 32 32 16 32 0 8 32 spline
 1 1.00 8 32 -32 32 -32 -32 8 -32 4 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:AND 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -442,46 +1077,99 @@ begingate
 1 1.00 -24 32 16 0 -24 -32 3 polygon
 1 1.00 24 0 8 0.00 360.00 xcarc
 1 1.00 32 0 48 0 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -48 0 pinlabel
+(2) {/Times-Roman cf} 2 4 0 1.00 48 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:INV 1=%p1 2=%p2) {/Times-Roman cf} 2 4 0 1.00 -244 -118 infolabel
 endgate
 } def
 
 /LED {
-begingate
+<</p_color {0.000 0.000 0.000 }
+(xcircuit::light [xcircuit::simlogic {-16 0}])
+pop >> begingate
 0 1.00 -16 -16 -16 16 16 16 16 -16 4 polygon
-1.000 0.000 0.000 scb
+p_color scb
 241 1.00 0 0 12 0.00 360.00 xcarc
 sce
 1 1.00 0 0 12 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -16 0 pinlabel
+(1) {/Times-Roman cf} 2 7 0 1.00 -16 16 pinlabel
+(1) {/Times-Roman cf} 2 9 0 1.00 0 16 pinlabel
+(1) {/Times-Roman cf} 2 4 0 1.00 16 16 pinlabel
+(1) {/Times-Roman cf} 2 4 0 1.00 16 0 pinlabel
+(1) {/Times-Roman cf} 2 4 0 1.00 16 -16 pinlabel
+(1) {/Times-Roman cf} 2 13 0 1.00 0 -16 pinlabel
+(1) {/Times-Roman cf} 2 7 0 1.00 -16 -16 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:LED 1=%p1) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
 /CLOCK {
-begingate
+<</p_color {0.000 0.000 0.000 }
+(xcircuit::light [xcircuit::simlogic {64 16}])
+pop
+/p_color1 {0.000 0.000 0.000 }
+(xcircuit::light [xcircuit::simlogic {64 -16}])
+pop
+/@timing_mode (Count) (lindex {Timed Count Sync} 1) pop /@rate_2 (1) /@rate_3 (1) /@cycle_lag (1)
+/@clock_phases (Two) (lindex {Two Four} 0) pop >> begingate
 0 1.00 -40 -40 -40 40 40 40 40 -40 4 polygon
 1 1.00 40 16 64 16 2 polygon
 1 1.00 40 -16 64 -16 2 polygon
+p_color1 scb
+241 1.00 16 -16 12 0.00 360.00 xcarc
+sce
 1 1.00 16 -16 12 0.00 360.00 xcarc
-1.000 0.000 0.000 scb
+p_color scb
 241 1.00 16 16 12 0.00 360.00 xcarc
 sce
 1 1.00 16 16 12 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 4 0 1.00 64 16 pinlabel
+(2) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+0.180 0.545 0.341 scb
+mark @clock_phases (Clock phases=) {CR} @cycle_lag (Cycle lag=) {CR} @rate_3
+(3 Rate=) {CR} @rate_2 (2 Rate=) {CR} @timing_mode (Timing mode=) {CR}
+(chipmunk:CLOCK 1=%p1 2=%p2) {/Times-Roman cf} ctmk 12 0 1.00 -244 -118
+infolabel
 endgate
 } def
 
 /SWITCH {
-begingate
+<</p_color {0.000 0.000 0.000 }
+(xcircuit::light @state)
+pop /@state (0) /@action (xcircuit::toggle %h) >> begingate
 1 1.00 16 16 -16 16 -16 -16 16 -16 32 0 16 16 6 polygon
-1.000 0.000 0.000 scb
+p_color scb
 241 1.00 0 0 12 0.00 360.00 xcarc
 sce
 1 1.00 0 0 12 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 4 0 1.00 32 0 pinlabel
+0.180 0.545 0.341 scb
+mark @state (state=) {CR} (chipmunk:SWITCH 1=%p1) {/Times-Roman cf} ctmk 12 0 1.00
+-244 -102 infolabel
 endgate
 } def
 
 /PULSE {
-begingate
-1.00 0 8 0 SWITCH
+<</p_color {0.000 0.000 0.000 }
+(xcircuit::light [xcircuit::simlogic {48 0}])
+pop /@action (xcircuit::chiptouch %h) >> begingate
+1 1.00 24 16 -8 16 -8 -16 24 -16 40 0 24 16 6 polygon
+p_color scb
+241 1.00 8 0 12 0.00 360.00 xcarc
+sce
+1 1.00 8 0 12 0.00 360.00 xcarc
 1 1.00 16 16 32 16 48 0 32 -16 16 -16 5 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 4 0 1.00 48 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:PULSE 1=%p1) {/Times-Roman cf} 2 4 0 1.00 -244 -118 infolabel
 endgate
 } def
 
@@ -497,6 +1185,12 @@ begingate
 1 1.00 -40 16 -64 16 2 polygon
 1 1.00 -40 -16 -64 -16 2 polygon
 1 1.00 -24 -16 -24 16 -40 32 -40 -32 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:XNOR 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -511,6 +1205,12 @@ begingate
 1 1.00 -40 16 -64 16 2 polygon
 1 1.00 -40 -16 -64 -16 2 polygon
 1 1.00 -24 -16 -24 16 -40 32 -40 -32 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:XOR 1=%p1 2=%p2 3=%p3) {/Times-Roman cf} 2 4 0 1.00 -244 -134 infolabel
 endgate
 } def
 
@@ -523,6 +1223,13 @@ begingate
 1 1.00 8 48 -32 48 -32 -48 8 -48 4 polygon
 1 1.00 -32 0 -64 0 2 polygon
 1 1.00 32 0 64 0 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:AND3 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -536,6 +1243,14 @@ begingate
 1 1.00 -32 16 -64 16 2 polygon
 1 1.00 48 0 80 0 2 polygon
 1 1.00 24 64 48 32 48 0 8 64 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:AND4 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5) {/Times-Roman cf} 2 4 0 1.00 -244 -166 infolabel
 endgate
 } def
 
@@ -553,6 +1268,18 @@ begingate
 1 1.00 -64 16 -32 16 2 polygon
 1 1.00 -64 48 -32 48 2 polygon
 1 1.00 32 -80 48 -48 48 0 8 -80 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(5) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(6) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(8) {/Times-Roman cf} 2 7 0 1.00 -64 -64 pinlabel
+(9) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:AND8 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7 8=%p8 9=%p9) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -566,6 +1293,13 @@ begingate
 1 1.00 -32 0 -64 0 2 polygon
 1 1.00 48 0 64 0 2 polygon
 1 1.00 40 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NAND3 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -580,6 +1314,14 @@ begingate
 1 1.00 56 0 8 0.00 360.00 xcarc
 1 1.00 24 -64 48 -32 48 0 8 -64 spline
 1 1.00 24 64 48 32 48 0 8 64 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NAND4 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5) {/Times-Roman cf} 2 4 0 1.00 -244 -166 infolabel
 endgate
 } def
 
@@ -598,6 +1340,18 @@ begingate
 1 1.00 -64 16 -32 16 2 polygon
 1 1.00 -64 48 -32 48 2 polygon
 1 1.00 56 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(5) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(6) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(8) {/Times-Roman cf} 2 7 0 1.00 -64 -64 pinlabel
+(9) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NAND8 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7 8=%p8 9=%p9) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -612,6 +1366,13 @@ begingate
 1 1.00 -28 0 -64 0 2 polygon
 1 1.00 -64 -32 -32 -32 2 polygon
 1 1.00 8 48 24 32 32 0 -8 48 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:OR3 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -627,6 +1388,14 @@ begingate
 1 1.00 -64 -48 -34 -48 2 polygon
 1 1.00 8 -64 40 -40 48 0 -8 -64 spline
 1 1.00 8 64 40 40 48 0 -8 64 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:OR4 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5) {/Times-Roman cf} 2 4 0 1.00 -244 -166 infolabel
 endgate
 } def
 
@@ -646,6 +1415,18 @@ begingate
 1 1.00 -64 -32 -30 -32 2 polygon
 1 1.00 -64 -64 -36 -64 2 polygon
 1 1.00 8 64 32 48 48 0 -8 64 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(5) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(6) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(8) {/Times-Roman cf} 2 7 0 1.00 -64 -64 pinlabel
+(9) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:OR8 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7 8=%p8 9=%p9) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -661,6 +1442,13 @@ begingate
 1 1.00 -64 -32 -32 -32 2 polygon
 1 1.00 8 48 24 32 32 0 -8 48 spline
 1 1.00 40 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NOR3 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 
@@ -677,6 +1465,14 @@ begingate
 1 1.00 56 0 8 0.00 360.00 xcarc
 1 1.00 8 -64 40 -40 48 0 -8 -64 spline
 1 1.00 8 64 40 40 48 0 -8 64 spline
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NOR4 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5) {/Times-Roman cf} 2 4 0 1.00 -244 -166 infolabel
 endgate
 } def
 
@@ -697,6 +1493,18 @@ begingate
 1 1.00 -64 -32 -30 -32 2 polygon
 1 1.00 -64 -64 -36 -64 2 polygon
 1 1.00 56 0 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 48 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 16 pinlabel
+(4) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(5) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(6) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -48 pinlabel
+(8) {/Times-Roman cf} 2 7 0 1.00 -64 -64 pinlabel
+(9) {/Times-Roman cf} 2 4 0 1.00 80 0 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:NOR8 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7 8=%p8 9=%p9) {/Times-Roman cf} 2 4 0 1.00 -244 -182 infolabel
 endgate
 } def
 
@@ -715,6 +1523,15 @@ begingate
 (Q) {ol} {/Times-Roman cf} 3 7 0 0.65 24 -16 label
 (T) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (Q) {/Times-Roman cf} 2 7 0 0.65 24 32 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:TPOS 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -734,6 +1551,15 @@ begingate
 (T) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (Q) {/Times-Roman cf} 2 7 0 0.65 24 32 label
 1 1.00 -40 -16 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:TNEG 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -752,6 +1578,15 @@ begingate
 (Q) {ol} {/Times-Roman cf} 3 7 0 0.65 24 -16 label
 (D) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (Q) {/Times-Roman cf} 2 7 0 0.65 24 32 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:DPOS 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -771,6 +1606,15 @@ begingate
 (D) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (Q) {/Times-Roman cf} 2 7 0 0.65 24 32 label
 1 1.00 -40 -16 8 0.00 360.00 xcarc
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -16 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:DNEG 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -792,6 +1636,16 @@ begingate
 1 1.00 -40 0 8 0.00 360.00 xcarc
 1 1.00 -64 -32 -32 -32 2 polygon
 (D) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:GDNEG 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -812,6 +1666,16 @@ begingate
 1 1.00 -64 -32 -32 -32 2 polygon
 (D) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 1 1.00 -64 32 -32 32 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -16 pinlabel
+(5) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(6) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+(7) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:GDPOS 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -833,6 +1697,16 @@ begingate
 1 1.00 -64 -32 -32 -32 2 polygon
 (J) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (K) {/Times-Roman cf} 2 4 0 0.65 -24 -32 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 64 -32 pinlabel
+(6) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(7) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:JKNEG 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -853,6 +1727,16 @@ begingate
 (J) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (K) {/Times-Roman cf} 2 4 0 0.65 -24 -32 label
 1 1.00 -32 0 -64 0 2 polygon
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 0 pinlabel
+(3) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(5) {/Times-Roman cf} 2 4 0 1.00 64 -32 pinlabel
+(6) {/Times-Roman cf} 2 9 0 1.00 0 80 pinlabel
+(7) {/Times-Roman cf} 2 13 0 1.00 0 -80 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:JKPOS 1=%p1 2=%p2 3=%p3 4=%p4 5=%p5 6=%p6 7=%p7) {/Times-Roman cf} 2 4 0 1.00 -244 -198 infolabel
 endgate
 } def
 
@@ -867,6 +1751,13 @@ begingate
 1 1.00 -64 -32 -32 -32 2 polygon
 (D) {/Times-Roman cf} 2 4 0 0.65 -24 32 label
 (L) {/Times-Roman cf} 2 4 0 0.65 -24 -32 label
+1.000 0.000 0.000 scb
+(1) {/Times-Roman cf} 2 7 0 1.00 -64 32 pinlabel
+(2) {/Times-Roman cf} 2 7 0 1.00 -64 -32 pinlabel
+(3) {/Times-Roman cf} 2 4 0 1.00 64 32 pinlabel
+(4) {/Times-Roman cf} 2 4 0 1.00 64 -32 pinlabel
+0.180 0.545 0.341 scb
+(chipmunk:LATCH 1=%p1 2=%p2 3=%p3 4=%p4) {/Times-Roman cf} 2 4 0 1.00 -244 -150 infolabel
 endgate
 } def
 

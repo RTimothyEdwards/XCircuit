@@ -111,7 +111,10 @@ labelptr new_label(objinstptr destinst, stringpart *strptr, int pintype,
 
    calcbboxvalues(locdestinst, (genericptr *)newlab);
    updatepagebounds(destobject);
-   if (dochange != (u_char)0) incr_changes(destobject);
+   if (dochange != (u_char)0) {
+      incr_changes(destobject);
+      if (pintype != False) invalidate_netlist(destobject);
+   }
    return *newlab;
 }
 
@@ -196,6 +199,7 @@ polyptr new_polygon(objinstptr destinst, pointlist *points, int number)
    calcbboxvalues(locdestinst, (genericptr *)newpoly);
    updatepagebounds(destobject);
    incr_changes(destobject);
+   if (!nonnetwork(*newpoly)) invalidate_netlist(destobject);
    return *newpoly;
 }
 
@@ -306,6 +310,7 @@ objinstptr new_objinst(objinstptr destinst, objinstptr srcinst, int x, int y)
    calcbboxvalues(locdestinst, (genericptr *)newobjinst);
    updatepagebounds(destobject);
    incr_changes(destobject);
+   invalidate_netlist(destobject);
    return *newobjinst;
 }
 
@@ -733,7 +738,8 @@ Boolean labeltext(int keypressed, char *clientdata)
    	 text_mode_draw(xcDRAW_FINAL, curlabel);
 	 eventmode = NORMAL_MODE;
 	 incr_changes(topobject);
-	 if (curlabel->pin != False) invalidate_netlist(topobject);
+	 if (curlabel->pin != False || hasparameter(curlabel))
+	    invalidate_netlist(topobject);
       }
 
       setdefaultfontmarks();
@@ -1478,6 +1484,13 @@ void trackwire(xcWidget w, caddr_t clientdata, caddr_t calldata)
 #endif
    UNUSED(clientdata); UNUSED(calldata);
 
+   /* The wire may be gone, for example after a "push" command, or it is	*/
+   /* in another window.						*/
+
+   if (eventmode != WIRE_MODE || areawin->selects == 0 ||
+	*areawin->selectlist >= topobject->parts ||
+	!IS_POLYGON(*(EDITPART))) return;
+
    newwire = TOPOLY(EDITPART);
 
    if (areawin->attachto >= 0) {
@@ -1681,6 +1694,9 @@ void trackelement(xcWidget w, caddr_t clientdata, caddr_t calldata)
    UNUSED(w);
 #endif
    UNUSED(clientdata); UNUSED(calldata);
+
+   /* The selection may be gone, for example after an undo event */
+   if (areawin->selects == 0) return;
 
    newpos = UGetCursorPos();
    u2u_snap(&newpos);
@@ -2277,6 +2293,15 @@ void wire_op(int op, int x, int y)
 
    snap(x, y, &userpt);
 
+   /* The wire may be gone.  See trackwire(). */
+
+   if (areawin->selects == 0 || *areawin->selectlist >= topobject->parts ||
+	!IS_POLYGON(*(EDITPART))) {
+      xcRemoveEventHandler(areawin->area, PointerMotionMask, False,
+		(xcEventHandler)trackwire, NULL);
+      eventmode = NORMAL_MODE;
+      return;
+   }
    newwire = TOPOLY(EDITPART);
 
    if (areawin->attachto >= 0) {
@@ -2295,11 +2320,16 @@ void wire_op(int op, int x, int y)
 
    /* cancel wire operation completely */
    if (op == XCF_Cancel) {
+      genericptr *pgen;
+
+      /* Other parts may have been added since the wire was started */
+      topobject->parts--;
+      for (pgen = EDITPART; pgen < topobject->plist + topobject->parts; pgen++)
+	 *pgen = *(pgen + 1);
       free(newwire->points);
       free(newwire);
       newwire = NULL;
       eventmode = NORMAL_MODE;
-      topobject->parts--;
    }
 
    /* back up one point; prevent length zero wires */
@@ -2414,6 +2444,9 @@ static void begin_event_mode_drawing(void)
 
    areawin->redraw_ongoing = True;
    newmatrix();
+#ifdef TCL_WRAPPER
+   drawscopes();
+#endif
 }
 
 static void end_event_mode_drawing(void)
@@ -2486,6 +2519,14 @@ static void end_event_mode_drawing_final(void)
 static void draw_fixed_without_selection(void)
 {
    int idx;
+
+   /* Elements that are selected inside of an instance are not drawn	*/
+   /* separately (see draw_all_selected()).				*/
+
+   if (areawin->hierstack != NULL) {
+      draw_fixed();
+      return;
+   }
    for (idx = 0; idx < areawin->selects; idx++)
       SELTOGENERIC(&areawin->selectlist[idx])->type |= DRAW_HIDE;
    draw_fixed();
@@ -2756,9 +2797,11 @@ void normal_mode_draw(xcDrawType type, void *unused)
 	 begin_event_mode_drawing();
 
          /* draw the highlighted netlist, if any */
-         if (checkvalid(topobject) != -1)
+         if (checkvalid(topobject) != -1) {
+            drawglow(topobject);
             if (topobject->highlight.netlist != NULL)
                highlightnetlist(topobject, areawin->topinstance, 1);
+         }
 
          if ((areawin->selects == 1) && SELECTTYPE(areawin->selectlist) == LABEL
                && areawin->textend > 0 && areawin->textpos > areawin->textend) {

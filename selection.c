@@ -455,7 +455,7 @@ void copycycles(pointselect **new, pointselect **old)
    }
 
    for (pptr = *old; !(pptr->flags & LASTENTRY); pptr++, cycles++);
-   cycles += 2;
+   cycles++;
    *new = (pointselect *)malloc(cycles * sizeof(pointselect));
    memcpy(*new, *old, cycles * sizeof(pointselect));
 }

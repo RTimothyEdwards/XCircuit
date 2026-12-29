@@ -1,54 +1,34 @@
-XCircuit as a front-end GUI to ng-spice
+XCircuit as a front end to ngspice
 ------------------------------------------------------
-XCircuit can work as an ng-spice front-end.  However,
-there is the problem that ng-spice can't handle being
-used interactively through a read-write pipe.  The
-problem is that ngspice auto-detects whether standard
-input is a tty, and if standard input is not (such as
-when it is an I/O pipe), ngspice switches to batch
-mode.  I submitted the patch below to the ngspice
-project at SourceForge.  Hopefully it will get into
-the distribution.
+XCircuit can write the netlist of a schematic, simulate it
+with ngspice in the background, and show the results in the
+schematic and in graphs.  This needs the Tcl/Tk version of
+XCircuit, and any recent version of ngspice.  (Old versions
+needed a patch for the option "-p".  This option has been in
+ngspice for a long time, so there is nothing to patch now.)
 
-To test whether ngspice is patched, run XCircuit, and
-type this command into the console:  "spice start".
-If you get a delay followed by an error message:
+XCircuit looks for "ngspice" in the command path.  To use
+another one, configure XCircuit with "--with-ngspice=<path>".
+If ngspice is found, there are commands for it in the
+"Simulation" menu.
 
-   ngspice: invalid option -- p
+The circuit needs an analysis, such as an info label with the
+text "spice1:.tran 10n 5u".  Otherwise the operating point is
+calculated.  Text from ".control" to ".endc" works, too.
 
-then your version of ngspice is not patched, and you
-need to apply the patch file below to the ngspice
-source and recompile.
+Results are shown
 
-File pipemode.patch:  Put in directory ng-spice-rework-17 and
-apply with the command "patch -p1 < pipemode.patch".
+   - next to wires and devices, by the symbols "netvoltage"
+     and "simvalue" in the library "generic";
+   - in graphs, which are made with "New graph" in the
+     "Simulation" menu;
+   - as text, with "Show ngspice output" in the same menu.
+     ngspice commands can be typed there, too.
 
--------------------cut here----------------------------------------------------------
---- ng-spice-rework-17.orig/src/main.c	2006-04-05 10:52:26.060853760 -0700
-+++ ng-spice-rework-17/src/main.c	2006-04-05 11:02:53.581165821 -0700
-@@ -516,6 +516,7 @@
- 	   "  -i, --interactive         run in interactive mode\n"
- 	   "  -n, --no-spiceinit        don't load the local or user's config file\n"
- 	   "  -o, --output=FILE         set the outputfile\n"
-+	   "  -p, --pipe		run in I/O pipe mode\n"
- 	   "  -q, --completion          activate command completion\n"
- 	   "  -r, --rawfile=FILE        set the rawfile output\n"             
- 	   "  -s, --server              run spice as a server process\n"
-@@ -738,6 +739,7 @@
- 	    {"interactive", 0, 0, 'i'},
- 	    {"no-spiceinit", 0, 0, 'n'},
- 	    {"output", 0, 0, 'o'},
-+	    {"pipe", 0, 0, 'p'},
- 	    {"completion", 0, 0, 'q'},
- 	    {"rawfile", 1, 0, 'r'},
- 	    {"server", 0, 0, 's'},
-@@ -745,7 +747,7 @@
- 	    {0, 0, 0, 0}
- 	};
- 
--	c = getopt_long (argc, argv, "hvbc:ihno:qr:st:",
-+	c = getopt_long (argc, argv, "hvbc:ihno:pqr:st:",
- 			 long_options, &option_index);
- 	if (c == -1)
- 	    break;
+ngspice reads the file ".spiceinit" in the directory where
+XCircuit was started, or else in the home directory.  Many
+PDKs need one.
 
+See Tutorial 5 on the website for an example, and the
+comments in lib/tcl/ngspice.tcl and lib/tcl/graph.tcl for the
+Tcl commands.

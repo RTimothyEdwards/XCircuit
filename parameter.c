@@ -553,9 +553,9 @@ int epsubstitute(genericptr thiselem, objectptr thisobj, objinstptr pinst,
    eparamptr epp;
    oparamptr dps, ops;
    int retval = -1;
-   int i, k, ival, diff;
+   int i, k, ival = 0, diff;
    char *key;
-   float fval;
+   float fval = 0.0;
    XPoint *setpt;
    char *promoted;
 
@@ -582,7 +582,7 @@ int epsubstitute(genericptr thiselem, objectptr thisobj, objinstptr pinst,
 	       ival = (int)(fval + ((fval < 0) ? -0.5 : 0.5));
 	       break;
 	    case XC_STRING:
-	       promoted = textprint(dps->parameter.string, pinst);
+	       promoted = textprint(unlinkparam(dps->parameter.string), pinst);
 	       if (sscanf(promoted, "%g", &fval) == 1)
 	          ival = (int)(fval + ((fval < 0) ? -0.5 : 0.5));
 	       else
@@ -593,6 +593,12 @@ int epsubstitute(genericptr thiselem, objectptr thisobj, objinstptr pinst,
 	       if ((promoted = evaluate_expr(thisobj, dps, pinst)) == NULL) continue;
 	       if (sscanf(promoted, "%g", &fval) == 1)
 	          ival = (int)(fval + ((fval < 0) ? -0.5 : 0.5));
+	       else if (dps->which != P_SUBSTRING && dps->which != P_EXPRESSION &&
+			!(epp->flags & P_INDIRECT)) {
+		  /* The result is not a number.  Keep the present value. */
+		  free(promoted);
+		  continue;
+	       }
 	       free(promoted);
 	       break;
 	 }
@@ -1279,8 +1285,8 @@ void replaceparams(objinstptr thisinst)
 
       switch(ops->type) {
 	 case XC_STRING:
-	    if (stringcomp(ops->parameter.string, ips->parameter.string)) {
-	       freelabel(ops->parameter.string);
+	    if (stringcomp(unlinkparam(ops->parameter.string), unlinkparam(ips->parameter.string))) {
+	       freelabel(unlinkparam(ops->parameter.string));
 	       ops->parameter.string = ips->parameter.string;
 	       free_instance_param(thisinst, ips);
 	    }
@@ -1363,8 +1369,8 @@ void resolveparams(objinstptr thisinst)
 
       switch(ops->type) {
 	 case XC_STRING:
-	    if (!stringcomp(ops->parameter.string, ips->parameter.string)) {
-	       freelabel(ips->parameter.string);
+	    if (!stringcomp(unlinkparam(ops->parameter.string), unlinkparam(ips->parameter.string))) {
+	       freelabel(unlinkparam(ips->parameter.string));
 	       free_instance_param(thisinst, ips);
 	    }
 	    break;
@@ -1435,7 +1441,7 @@ oparamptr copyparameter(oparamptr cops)
    newops->which = cops->which;
    switch(cops->type) {
       case XC_STRING:
-	 newops->parameter.string = stringcopy(cops->parameter.string);
+	 newops->parameter.string = stringcopy(unlinkparam(cops->parameter.string));
 	 break;
       case XC_EXPR:
 	 newops->parameter.expr = strdup(cops->parameter.expr);
@@ -2103,7 +2109,7 @@ void insertparam()
 	    strcat(sptr, ", ");
 	    sptr += 2;
 	 }
-	 newstr = stringprint(ops->parameter.string, NULL);
+	 newstr = stringprint(unlinkparam(ops->parameter.string), NULL);
 	 sprintf(sptr, "%d = %s = <%s", nparms, ops->key, newstr);
 	 free(newstr);
 	 newstr = NULL;
@@ -2240,7 +2246,7 @@ void destroyinst(objinstptr tinst, objectptr refobj, char *key)
       ops = match_instance_param(tinst, key);
       if (ops != NULL) {
 	 if (ops->type == XC_STRING)
-	    freelabel(ops->parameter.string);
+	    freelabel(unlinkparam(ops->parameter.string));
 	 else if (ops->type == XC_EXPR)
 	    free(ops->parameter.expr);
 	 free_instance_param(tinst, ops);
@@ -2658,7 +2664,7 @@ void removeinstparams(objinstptr thisinst)
       thisinst->params = ops->next;
       free(ops->key);
       if (ops->type == XC_STRING)
-	 freelabel(ops->parameter.string);
+	 freelabel(unlinkparam(ops->parameter.string));
       else if (ops->type == XC_EXPR)
 	 free(ops->parameter.expr);
       free(ops);
@@ -2678,7 +2684,7 @@ void removeparams(objectptr thisobj)
       thisobj->params = ops->next;
       free(ops->key);
       if (ops->type == XC_STRING)
-	 freelabel(ops->parameter.string);
+	 freelabel(unlinkparam(ops->parameter.string));
       else if (ops->type == XC_EXPR)
 	 free(ops->parameter.expr);
       free(ops);

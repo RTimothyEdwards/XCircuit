@@ -86,6 +86,14 @@ proc xcircuit::new_window { name } {
 	${name}.menubar.windowbutton ${name}.menubar.netlistbutton \
 	-ipadx 10 -sticky news
 
+  # The "Simulation" menu is only there if there is a simulator
+
+  if {[xcircuit::simulators] != {}} {
+     menubutton ${name}.menubar.simulationbutton -text Simulation \
+	-menu ${name}.menubar.simulationbutton.simulationmenu
+     grid ${name}.menubar.simulationbutton -row 0 -column 6 -ipadx 10 -sticky news
+  }
+
   # The top message bar
 
   label ${name}.message -text \
@@ -576,8 +584,8 @@ proc xcircuit::setlinksmenu {} {
       }
       foreach f [lsort -uniq $fnames] {
          $m add radio -label $f -variable XCOps(links) \
-		-command ".output.textent.butl configure -text $f ; \
-		xcircuit::page filename $f"
+		-command "[list .output.textent.butl configure -text $f] ; \
+		[list xcircuit::page filename $f]"
       }
    }
    .output.textent.butl configure -text "(change)"
@@ -1272,7 +1280,11 @@ proc xcircuit::make_parameter_listbox {} {
 
       grid .parameter.create -row 4 -column 1 -sticky ns
       grid .parameter.delete -row 4 -column 0 -sticky ns
-      grid .parameter.dismiss -row 5 -column 0 -columnspan 2 -sticky ns
+      checkbutton .parameter.hidden -text "Show hidden" \
+		-variable XCOps(showhidden) -onvalue true -offvalue false \
+		-command {xcircuit::updateparams force}
+      grid .parameter.hidden -row 5 -column 0 -sticky ns
+      grid .parameter.dismiss -row 5 -column 1 -sticky ns
 
       grid rowconfigure .parameter 2 -weight 1
       grid columnconfigure .parameter 0 -weight 1
@@ -1517,7 +1529,15 @@ proc xcircuit::renewparam {key y args} {
 
 proc xcircuit::changeparamvalue {key current args} {
 
+  # If this is not a parameter of what is selected now, then show those
+
+  if {[catch {xcircuit::parameter type $key -forward}]} {
+     xcircuit::updateparams force
+     return
+  }
+
   .parameter.valedit.entry delete 0 end
+  raise .parameter.vallist
   if {[xcircuit::parameter type $key -forward] == "expression"} {
 
      # Use regexp processing to find if there is some part of the expression
@@ -1556,11 +1576,31 @@ proc xcircuit::changeparamvalue {key current args} {
   }
   focus .parameter.valedit.entry
   .parameter.valedit.apply configure \
-	-command [subst {xcircuit::parameter set \
-	$key \[.parameter.valedit.entry get\] \
-	${args}; xcircuit::updateparams}]
+	-command [concat xcircuit::applyparamvalue [list $key] $args]
 }
 
+#----------------------------------------------------------------------
+# Set a parameter to the value in the entry, which can then be edited again
+#----------------------------------------------------------------------
+
+proc xcircuit::applyparamvalue {key args} {
+   xcircuit::parameter set $key [.parameter.valedit.entry get] {*}$args
+   xcircuit::updateparams force
+   set index [lsearch -exact [.parameter.keylist get 0 end] $key]
+   if {$index < 0} return
+   .parameter.vallist selection set $index
+
+   # Not for a choice, because this would show the list of choices again
+
+   if {[xcircuit::parameter type $key -forward] == "expression"} return
+   xcircuit::changeparamvalue $key [.parameter.vallist get $index] {*}$args
+   .parameter.valedit.entry selection range 0 end
+}
+
+#----------------------------------------------------------------------
+# Show the parameters of the selected instance, or else of the page.  Those
+# with a name that starts with "_" are hidden.  This is for parameters that
+# are not meant to be edited, such as text that is made by an expression.
 #----------------------------------------------------------------------
 
 proc xcircuit::updateparams { {mode {substring numeric expression}} } {
@@ -1571,13 +1611,26 @@ proc xcircuit::updateparams { {mode {substring numeric expression}} } {
    # (e.g., any "page" command in a parameter will do this!)
 
    if {$mode != "force"} {
-      if {[info level] > 1} {return}
+      if {[info level] > 1} {
+	 after cancel xcircuit::checkparams
+	 after idle xcircuit::checkparams
+	 return
+      }
    } else {
       set mode {substring numeric expression}
    }
 
-   while {[.parameter.keylist size] > 0} {.parameter.keylist delete 0}
-   while {[.parameter.vallist size] > 0} {.parameter.vallist delete 0}
+   variable shownparams
+
+   set shownparams [xcircuit::select get]
+
+   # Keep the scroll position, unless other parameters will be shown
+
+   set oldkeys [.parameter.keylist get 0 end]
+   set position [lindex [.parameter.vallist yview] 0]
+
+   .parameter.keylist delete 0 end
+   .parameter.vallist delete 0 end
 
    .parameter.delete.deleteparam delete 0 last
 
@@ -1590,8 +1643,8 @@ proc xcircuit::updateparams { {mode {substring numeric expression}} } {
       }
    }
 
-   # Ensure that the parvals list is not present
-   if {[select] == 0} { lower .parameter.parvals }
+   # The list of choices belongs to a parameter that may not be shown any more
+   raise .parameter.vallist
 
    # All selections will be lost, so make sure that the value field is clear
    .parameter.valedit.entry delete 0 end
@@ -1619,6 +1672,7 @@ proc xcircuit::updateparams { {mode {substring numeric expression}} } {
    foreach i $dlist {
       set p_name [lindex $i 0]
       set p_val [lindex $i 1]
+      if {[string match _* $p_name] && !$::XCOps(showhidden)} continue
       .parameter.delete.deleteparam add command -label $p_name -command \
 	 "xcircuit::parameter delete $p_name -forward"
       .parameter.keylist insert end $p_name
@@ -1634,6 +1688,24 @@ proc xcircuit::updateparams { {mode {substring numeric expression}} } {
          }
       }
    }
+   if {[.parameter.keylist get 0 end] == $oldkeys} {
+      .parameter.keylist yview moveto $position
+      .parameter.vallist yview moveto $position
+   }
+}
+
+#----------------------------------------------------------------------
+# If the selection was changed by a Tcl procedure, then the parameter window
+# must show the new one.  Do nothing if it is the same, because a value may
+# just be edited.
+#----------------------------------------------------------------------
+
+proc xcircuit::checkparams {} {
+   variable shownparams
+
+   if {[catch {wm state .parameter} state] || $state == "withdrawn"} return
+   if {[xcircuit::select get] != $shownparams} {xcircuit::updateparams force}
+   after cancel xcircuit::checkparams
 }
 
 #----------------------------------------------------------------------
@@ -1884,7 +1956,7 @@ proc xcircuit::promptloadfile {} {
 	[.filelist.techself.techselect cget -text] \
 	-target $XCOps(library); wm withdraw .filelist}
    .filelist.listwin.win configure -data \
-	"ps eps sch sym spice spc spi ckt sp cir cdl"
+	"ps eps lgf lfo sch sym spice spc spi ckt sp cir cdl"
    .filelist.textent.title.field configure -text "Select file to load:"
    .filelist.textent.txt delete 0 end
    xcircuit::popupfilelist
@@ -2310,7 +2382,7 @@ proc xcircuit::promptmargin {} {
 
 proc xcircuit::maketoolimages {} {
     global XCOps XCIRCUIT_LIB_DIR
-    set XCOps(tools) [list pn w b a s t mv cp e d2 cw ccw fx fy r pu2 po2 mk pz \
+    set XCOps(tools) [list pn ac w b a s t mv cp e d2 cw ccw fx fy r pu2 po2 mk pz \
 		uj co bd fi pm pa li yp pl z4 z5 i]
 
     puts stdout "XCOps(scale) set to $XCOps(scale)"
@@ -2366,11 +2438,129 @@ proc xcircuit::button1action {button cursor action {value {}}} {
 }
 
 #----------------------------------------------------------------------
+# Do the action of an instance.  This is called when an instance is
+# clicked on in "Action" mode.  The action is a Tcl command in the
+# parameter "action", in which "%h" is the handle of the instance, and "%x"
+# and "%y" are the position of the click inside of the instance.  An
+# instance without this parameter shows the window with its parameters.
+# If the action is "passthru", then it is the action of the instance that
+# is inside of it at this position (see instance_action() in events.c).  A
+# command after "passthru" is for all other positions.
+#----------------------------------------------------------------------
+
+proc xcircuit::action {inst {x 0} {y 0}} {
+   variable editpath
+
+   # What is selected inside of an object is only known by its path
+
+   set selected [xcircuit::select get]
+   if {[info exists editpath] &&
+		[lindex [split $editpath /] end] == $selected} {
+      set selected $editpath
+   }
+   if {$selected != {}} {xcircuit::deselect}
+   if {[catch {xcircuit::getparam $inst action} command]} {
+      xcircuit::editparams $inst
+      return
+   }
+   regsub {^passthru\s} $command {} command
+   set code [catch {
+      uplevel #0 [string map [list %h $inst %x $x %y $y] $command]
+   } result options]
+
+   # The parameter window still shows what was selected before, so that its
+   # values can be changed between actions
+
+   if {$selected != {} && [xcircuit::select] == 0 &&
+		[xcircuit::eventmode] == "normal"} {
+      catch {xcircuit::element $selected select}
+   }
+   return -options $options $result
+}
+
+# Show the parameters of an instance, which can be inside of another one
+
+proc xcircuit::editparams {inst} {
+   variable editpath
+
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   xcircuit::element $inst select
+   set editpath $inst
+   xcircuit::prompteditparams
+}
+
+#----------------------------------------------------------------------
+# Get and set the value of a parameter of an instance, as plain text.
+# Nothing is selected afterwards.
+#----------------------------------------------------------------------
+
+proc xcircuit::getparam {inst key} {
+   set code [catch {xcircuit::parameter $inst get $key -forward} value]
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   if {$code} {error $value}
+   if {[xcircuit::parameter $inst type $key -forward] == "substring"} {
+      set text {}
+      foreach part [lindex $value 0] {
+	 if {[lindex $part 0] == "Text"} {append text [lindex $part 1]}
+	 if {[lindex $part 0] == "Return"} {append text "\n"}
+      }
+      set value $text
+   } else {
+      set value [lindex $value 0]
+   }
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   return $value
+}
+
+proc xcircuit::setparam {inst key value} {
+   set code [catch {
+      if {[xcircuit::parameter $inst type $key -forward] == "expression"} {
+	 set value [xcircuit::choose $key $value [lindex \
+		[xcircuit::parameter $inst get $key -forward -verbatim] 0]]
+      }
+      xcircuit::parameter $inst set $key $value -forward
+   } result]
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   if {$code} {error $result}
+}
+
+# An expression "lindex {A B C} 0" is a choice of some values (see
+# changeparamvalue).  This is the expression for another one of them.  The new
+# value of any other expression is a new expression.
+
+proc xcircuit::choose {key value expression} {
+   if {![regexp {^\s*lindex\s+\{(.*)\}\s+\d+\s*$} $expression all list]} {
+      return $value
+   }
+   set index [lsearch -exact -nocase $list $value]
+   if {$index < 0} {
+      error "\"$key\" must be one of: [join $list {, }]"
+   }
+   return "lindex {$list} $index"
+}
+
+#----------------------------------------------------------------------
+# Actions:  Change a parameter from 0 to 1, or from 1 to 0
+#----------------------------------------------------------------------
+
+proc xcircuit::toggle {inst {key state}} {
+   xcircuit::setparam $inst $key [expr {[xcircuit::getparam $inst $key] != 1}]
+}
+
+#----------------------------------------------------------------------
+# Color of a light, for expression parameters:  red if it is on
+#----------------------------------------------------------------------
+
+proc xcircuit::light {value} {
+   return [xcircuit::color index [expr {$value == 1 ? "red" : "black"}]]
+}
+
+#----------------------------------------------------------------------
 
 proc xcircuit::createtoolbar {window} {
    global XCOps XCWinOps XCIRCUIT_LIB_DIR
 
-   set tooltips [list "pan window" "draw wire" "draw box" \
+   set tooltips [list "pan window" "do the action of a component" "draw wire" "draw box" \
 	"draw arc" "draw spline" "enter text" \
 	"move element" "copy element" "edit element" "delete element" \
 	"rotate 15 degrees clockwise" "rotate 15 degrees counterclockwise" \
@@ -2383,6 +2573,7 @@ proc xcircuit::createtoolbar {window} {
 	"go to page directory" "zoom in" "zoom out" "pop up help window"]	
    set toolactions [list \
 	{xcircuit::button1action %W hand Pan 6} \
+	{xcircuit::button1action %W arrow Action} \
 	{xcircuit::button1action %W cross Wire} \
 	{xcircuit::button1action %W cross Box} \
 	{xcircuit::button1action %W circle Arc} \
@@ -2540,6 +2731,7 @@ set XCOps(spiceend)  true
 set XCOps(simwindow) true
 set XCOps(forcenets) true
 set XCOps(hold)      true
+set XCOps(showhidden) false
 
 set XCOps(focus)     .xcircuit
 
@@ -2575,16 +2767,56 @@ image create photo img_tg -file ${XCIRCUIT_LIB_DIR}/pixmaps/tg.gif
 image create photo img_tp -file ${XCIRCUIT_LIB_DIR}/pixmaps/tp.gif
  
 #----------------------------------------------------------------------
+# The menu for each simulator that was found
+#----------------------------------------------------------------------
+
+proc xcircuit::makesimulationmenu {window} {
+   global XCOps
+
+   set simulators [xcircuit::simulators]
+   if {$simulators == {}} return
+   set m [menu ${window}.menubar.simulationbutton.simulationmenu -tearoff 0]
+   if {"ngspice" in $simulators} {
+      $m add command -label "Simulate with ngspice" -command \
+	{xcircuit::simulate}
+      $m add command -label "Simulate, show live values" -command \
+	{xcircuit::simulate -live}
+      $m add command -label "Stop ngspice simulation" -command {xcircuit::simstop}
+      $m add check -label "Show ngspice output" -variable XCOps(simwindow) \
+	-onvalue true -offvalue false -command {xcircuit::sim::showwindow}
+      $m add command -label "Clear simulation values" -command {xcircuit::simclear}
+      $m add separator
+      $m add command -label "New graph" -command {xcircuit::promptgraph}
+      $m add command -label "Load raw file into graphs" -command \
+	{xcircuit::promptloadraw}
+   }
+   if {[llength $simulators] > 1} {$m add separator}
+   if {"chipmunk" in $simulators} {
+      $m add check -label "Simulate with chipmunk" -variable XCOps(chipmunk) \
+	-onvalue true -offvalue false -command {xcircuit::chiptoggle}
+      $m add command -label "Reset chipmunk simulation" -command \
+	{xcircuit::chipreset}
+      $m add separator
+      $m add command -label "New scope" -command \
+	{xcircuit::promptscope new}
+      $m add command -label "Add traces to scope" -command \
+	{xcircuit::promptscope add}
+   }
+}
+
+#----------------------------------------------------------------------
 
 proc xcircuit::makemenus {window} {
    global XCOps
+
+   xcircuit::makesimulationmenu $window
 
    set m [menu ${window}.menubar.filebutton.filemenu -tearoff 0]
    $m add command -label "New Window" -command {xcircuit::forkwindow}
    $m add command -label "Close Window" -command \
 	"xcircuit::closewindow ${window}.mainframe.mainarea.drawing"
    $m add separator
-   $m add command -label "Read XCircuit File" -command {xcircuit::promptloadfile}
+   $m add command -label "Read File" -command {xcircuit::promptloadfile}
    if {![catch {set XCOps(module,files)}]} {
 	$m add command -label "Write All..." -command {xcircuit::promptwriteall}
    }
@@ -3175,16 +3407,6 @@ proc xcircuit::makemenus {window} {
    $m add command -label "Write pcb" -command \
 	{if {$XCOps(forcenets)} {xcircuit::netlist update}; \
 	xcircuit::netlist write pcb pcbnet}
-
-   $m add separator
-   $m add command -label "Simulate with ngspice" -command \
-	{xcircuit::simulate}
-   $m add command -label "Simulate, show live values" -command \
-	{xcircuit::simulate -live}
-   $m add command -label "Stop simulation" -command {xcircuit::simstop}
-   $m add check -label "Show ngspice output" -variable XCOps(simwindow) \
-	-onvalue true -offvalue false -command {xcircuit::sim::showwindow}
-   $m add command -label "Clear simulation values" -command {xcircuit::simclear}
 
    set m2 [menu $m.pinmenu -tearoff 0]
    $m2 add command -label "Normal label" -command {xcircuit::label type normal}

@@ -34,8 +34,30 @@ namespace eval xcircuit::sim {
    variable timer {}
    variable clear 0		;# Values were removed
    variable tempfile {}
+   variable rawid {}		;# File with an operating point, for "annotate"
    variable values		;# Values which are already known
    array set values {}
+}
+
+#----------------------------------------------------------------------
+# The simulators that are installed:  a list with "ngspice" and "chipmunk",
+# or one or none of them.  This is looked up once.
+#----------------------------------------------------------------------
+
+proc xcircuit::simulators {} {
+   variable simulators
+
+   if {![info exists simulators]} {
+      set simulators {}
+      if {[info exists ::XCIRCUIT_SPICE] &&
+		[auto_execok $::XCIRCUIT_SPICE] != {}} {
+	 lappend simulators ngspice
+      }
+      if {![catch xcircuit::chip::installed found] && $found} {
+	 lappend simulators chipmunk
+      }
+   }
+   return $simulators
 }
 
 #----------------------------------------------------------------------
@@ -290,6 +312,8 @@ proc xcircuit::simulate {{option {}}} {
 
    xcircuit::simstop
    spice exit
+   variable sim::rawid
+   set rawid {}
 
    # In a subcircuit, simulate the circuit that it was reached from
 
@@ -348,8 +372,11 @@ proc xcircuit::simstop {} {
 proc xcircuit::simclear {} {
    variable sim::clear
 
+   variable sim::rawid
+
    xcircuit::simstop
    spice exit
+   set rawid {}
    set clear 1
    sim::update
 }
@@ -447,6 +474,7 @@ proc xcircuit::sim::notify {reason} {
 
    after cancel $timer
    set stage idle
+   refreshgraphs
    update
    if {$errors > 0} {
       initnote
@@ -454,6 +482,55 @@ proc xcircuit::sim::notify {reason} {
    } else {
       message "Simulation of $top is done"
    }
+}
+
+#----------------------------------------------------------------------
+# Show the results of ngspice in the graphs of the schematic that was simulated,
+# or in one new graph.  Returns 0 if there are none.
+#----------------------------------------------------------------------
+
+proc xcircuit::sim::refreshgraphs {{handle {}}} {
+   variable top
+
+   if {[spice status] == "ready"} {catch {xcircuit::netlist update}}
+   if {[spice status] != "ready" ||
+		[catch {xcircuit::netlist get -path} result] ||
+		[lindex $result 1] != $top} {return 0}
+   set handles $handle
+   if {$handle == {}} {set handles [xcircuit::graphs::onpage]}
+   if {$handles == {}} {return 0}
+   if {[catch {
+      close [file tempfile filename xcircuit.raw]
+      spice send "set filetype=binary"
+      spice send "write $filename"
+      foreach one $handles {xcircuit::graphs::attach $one $filename {}}
+   } message]} {
+      message $message
+      set filename {}
+   }
+   catch {file delete $filename}
+   xcircuit::graphs::cleanup
+   return 1
+}
+
+#----------------------------------------------------------------------
+# Show the operating point from a raw file in the schematic
+#----------------------------------------------------------------------
+
+proc xcircuit::sim::annotatefile {file} {
+   variable rawid
+   variable top
+   variable clear
+
+   set id [xcircuit::rawfile read $file op]
+   xcircuit::simstop
+   spice exit
+   if {$rawid != {}} {catch {xcircuit::rawfile free $rawid}}
+   set rawid $id
+   catch {xcircuit::netlist update}
+   set top [lindex [xcircuit::netlist get -path] 1]
+   set clear 0
+   update
 }
 
 #----------------------------------------------------------------------
@@ -511,6 +588,18 @@ proc xcircuit::sim::number {expr} {
    set expr [string trim $expr]
    if {[info exists values($expr)]} {return $values($expr)}
 
+   variable rawid
+   if {$rawid != {}} {
+      set name $expr
+      regexp {^@.*$} $expr name
+      set view {{} -1 -1e300 1e300 0}
+      if {[catch {xcircuit::rawfile range $rawid $view $name} value] &&
+		[catch {xcircuit::rawfile range $rawid $view "i($name)"} value]} {
+	 return -code error {}
+      }
+      set values($expr) [lindex $value 0]
+      return $values($expr)
+   }
    if {[spice status] != "ready"} {return -code error {}}
    set value [string trim [spice value $expr]]
 
@@ -563,6 +652,10 @@ proc xcircuit::sim::netvoltage {position} {
 }
 
 proc xcircuit::simnet {{position {0 0}}} {
+   if {$chip::running} {
+      if {[catch {chip::netvoltage $position} value]} {return -code error {}}
+      return [sim::engineering $value]
+   }
    if {$sim::clear} return
    if {[catch {sim::netvoltage $position} value]} {return -code error {}}
    return [sim::engineering $value]

@@ -79,8 +79,8 @@ xcircuit_OBJECTS = elements.$(OBJEXT) events.$(OBJEXT) \
 	graphic.$(OBJEXT) help.$(OBJEXT) keybindings.$(OBJEXT) \
 	libraries.$(OBJEXT) menucalls.$(OBJEXT) netlist.$(OBJEXT) \
 	ngspice.$(OBJEXT) parameter.$(OBJEXT) python.$(OBJEXT) \
-	rcfile.$(OBJEXT) render.$(OBJEXT) svg.$(OBJEXT) \
-	schema.$(OBJEXT) selection.$(OBJEXT) text.$(OBJEXT) \
+	rawfile.$(OBJEXT) rcfile.$(OBJEXT) render.$(OBJEXT) svg.$(OBJEXT) \
+	schema.$(OBJEXT) scope.$(OBJEXT) selection.$(OBJEXT) text.$(OBJEXT) \
 	undo.$(OBJEXT) xcircuit.$(OBJEXT) $(WIN32_OBJECTS)
 DEFAULT_INCLUDES = -I. -I$(srcdir)
 COMPILE = $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) \
@@ -213,8 +213,8 @@ PATHNAMES = -DPROG_VERSION=$(VERSION) \
 xcircuit_SOURCES = elements.c events.c filelist.c files.c \
 	flate.c fontfile.c formats.c functions.c graphic.c \
 	help.c keybindings.c libraries.c menucalls.c \
-	netlist.c ngspice.c parameter.c python.c rcfile.c \
-	render.c schema.c selection.c svg.c \
+	netlist.c ngspice.c parameter.c python.c rawfile.c rcfile.c \
+	render.c schema.c scope.c selection.c svg.c \
 	text.c undo.c \
 	tclxcircuit.c tkSimple.c xcircuit.c w32x11.c
 
@@ -446,8 +446,10 @@ netlist.c: xcircuit.h
 ngspice.c: xcircuit.h
 parameter.c: xcircuit.h
 python.c: xcircuit.h
+rawfile.c: xcircuit.h
 rcfile.c: xcircuit.h
 render.c: xcircuit.h
+scope.c: xcircuit.h
 schema.c: xcircuit.h
 selection.c: xcircuit.h
 text.c: xcircuit.h

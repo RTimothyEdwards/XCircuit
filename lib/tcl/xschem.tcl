@@ -13,6 +13,9 @@ namespace eval xcircuit::xschem {
    variable child {}		;# Interpreter for xschemrc and tcleval
    variable workdir {}		;# Directory of the schematic
    variable exporting 0		;# Set while writing a file
+   variable reading 0		;# Set while reading a file
+   variable launching 0		;# Set while running the command of a launcher
+   variable directory {}	;# Of the page for which it was started
 }
 
 #----------------------------------------------------------------------
@@ -96,13 +99,11 @@ proc xcircuit::xschem::newchild {} {
       set OS Unix
       set tcl_files {}
       set lvs_ignore 0
-      proc puts {args} {}
       proc exit {args} {}
       set schname {}
-      proc xschem {args} {
-	 if {$args == "get schname"} {return $::schname}
-	 if {$args == "get current_dirname"} {return [file dirname $::schname]}
-      }
+      set netlist_dir $USER_CONF_DIR/simulations
+      proc set_sim_defaults {args} {}
+      proc simuldir {args} {return $::netlist_dir}
       proc set_ne {name value} {
 	 upvar #0 $name var
 	 if {![info exists var]} {set var $value}
@@ -126,6 +127,14 @@ proc xcircuit::xschem::newchild {} {
       }
    }
    interp alias $child abs_sym_path {} xcircuit::xschem::find
+   interp alias $child xschem {} xcircuit::xschem::command
+   interp hide $child puts
+   interp alias $child puts {} xcircuit::xschem::output
+   interp alias $child textwindow {} xcircuit::xschem::textwindow
+   interp alias $child viewdata {} xcircuit::xschem::textwindow
+   interp alias $child edit_file {} xcircuit::xschem::textwindow
+   interp alias $child alert_ {} xcircuit::xschem::alert
+   interp alias $child launcher {} xcircuit::xschem::openurl
 
    # Results of a simulation (see "ngspice.tcl")
 
@@ -158,6 +167,8 @@ proc xcircuit::xschem::start {filename} {
 
    # Paths in the file may be relative to where it is
 
+   variable directory
+   set directory $dir
    set startdir [pwd]
    set savepwd {}
    catch {set savepwd $::env(PWD)}
@@ -196,6 +207,10 @@ proc xcircuit::xschem::start {filename} {
 
 proc xcircuit::xschem::schematic {filename} {
    variable child
+   variable origin
+
+   set filename [file normalize $filename]
+   set origin([file tail [file rootname $filename]]) [file dirname $filename]
 
    $child eval [list set schname [file normalize $filename]]
    return
@@ -479,4 +494,304 @@ proc xcircuit::xschem::encode {filename} {
       }
    }
    return [binary encode base64 $bytes]
+}
+
+#----------------------------------------------------------------------
+# Actions:  Some elements of an xschem drawing do something when they are
+# clicked on, such as an arrow that loads a file with the results of a
+# simulation.  This is Tcl in the parameter "tclcommand", or a file or address
+# in "url".  It only runs after a click in Action mode.  The commands of xschem
+# that are used for simulations are replaced by those of xcircuit.
+#----------------------------------------------------------------------
+
+proc xcircuit::xschem::launch {inst} {
+   variable child
+   variable launching
+
+   set command [string trim [xcircuit::getparam $inst tclcommand]]
+   set url [string trim [xcircuit::getparam $inst url]]
+   if {$command == {} && $url == {}} {
+      xcircuit::editparams $inst
+      return
+   }
+   prepare
+   set launching 1
+   set savedir [pwd]
+   set code [catch {
+      if {$url != {}} {openurl [$child eval [list subst $url]]}
+      if {$command != {}} {$child eval $command}
+   } result]
+   set launching 0
+   catch {cd $savedir}
+   if {$code} {xcircuit::sim::message "Action:  [lindex [split $result \n] 0]"}
+   return
+}
+
+#----------------------------------------------------------------------
+# Open the schematic of a symbol which is only there for this purpose
+#----------------------------------------------------------------------
+
+proc xcircuit::xschem::descend {inst} {
+   set name [lindex [xcircuit::instance $inst object] 0]
+   if {[xcircuit::select] > 0} {xcircuit::deselect}
+   regsub {^.*::} $name {} name
+   foreach page [xcircuit::page list] {
+      if {[lindex [xcircuit::page $page label] 0] eq $name} {
+	 xcircuit::page $page
+	 return
+      }
+   }
+   error "The schematic \"$name\" is not loaded."
+}
+
+#----------------------------------------------------------------------
+# Name of the schematic on this page, without an extension, and its directory
+#----------------------------------------------------------------------
+
+proc xcircuit::xschem::pagename {} {
+   set name [lindex [xcircuit::page filename] 0]
+   if {$name == {}} {set name [lindex [xcircuit::page label] 0]}
+   if {[file extension $name] in {.ps .eps .sch .lgf .lfo}} {
+      set name [file rootname $name]
+   }
+   return $name
+}
+
+# The file name of a page which was read from an xschem file is only a name
+
+proc xcircuit::xschem::pagedir {} {
+   variable origin
+   variable reading
+   variable workdir
+
+   if {$reading} {return $workdir}
+
+   set name [pagename]
+   if {[info exists origin([file tail $name])] && [file dirname $name] == "."} {
+      return $origin([file tail $name])
+   }
+   return [file dirname [file normalize $name]]
+}
+
+proc xcircuit::xschem::setreading {value} {
+   variable reading
+
+   set reading $value
+   return
+}
+
+# Get the interpreter ready for a command from this page.  While reading a file
+# it is in use already.
+
+proc xcircuit::xschem::prepare {} {
+   variable child
+   variable directory
+   variable reading
+
+   if {$reading} return
+   set dir [pagedir]
+   set name [file join $dir [file tail [pagename]].sch]
+   if {$child == {} || $directory ne $dir} {
+      start $name
+      set directory $dir
+   }
+   schematic $name
+}
+
+# Names of files can have variables and commands of xschem in them
+
+proc xcircuit::xschem::substitute {text} {
+   variable child
+
+   if {[string first \$ $text] < 0 && [string first \[ $text] < 0} {
+      return $text
+   }
+   regsub {^\s*tcleval\((.*)\)\s*$} $text {\1} text
+   prepare
+   return [$child eval [list subst $text]]
+}
+
+#----------------------------------------------------------------------
+# The "xschem" command, as far as it exists here.  A file "xschemrc" can use it,
+# too, and there it does nothing unless it asks for a name.
+#----------------------------------------------------------------------
+
+proc xcircuit::xschem::command {args} {
+   variable child
+   variable launching
+
+   set rest [lassign $args name first second]
+   set schname [$child eval {set schname}]
+   if {$name == "get"} {
+      switch -- $first {
+	 schname - topfile {return $schname}
+	 current_dirname {return [file dirname $schname]}
+	 current_name {return [file tail $schname]}
+	 version {return 3.4.6}
+      }
+      if {!$launching} return
+      error "\"xschem get $first\" is not supported"
+   }
+   if {!$launching} return
+   switch -- $name {
+      raw_read {toggleraw $first $second}
+      raw_clear - raw_unload {xcircuit::unloadraw}
+      raw {
+	 switch -- $first {
+	    read {toggleraw $second [lindex $rest 0]}
+	    clear {xcircuit::unloadraw}
+	    add {addvariable $second [lindex $rest 0]}
+	    default {error "\"xschem raw $first\" is not supported"}
+	 }
+      }
+      annotate_op {
+	 if {$first == {}} {set first "\$netlist_dir/[pagename].raw"}
+	 xcircuit::sim::annotatefile [xcircuit::graphs::locate $first]
+      }
+      netlist {xcircuit::netlist write spice spc}
+      simulate {xcircuit::simulate}
+      load - load_new_window - descend {
+	 if {$first == {}} {error "There is no file name"}
+	 openschematic $first
+      }
+      redraw - update - unhilight_all {xcircuit::refresh}
+      zoom_full {xcircuit::zoom view}
+      set {}
+      default {error "\"xschem $name\" is not supported"}
+   }
+   return
+}
+
+# A second click on the same launcher removes the results, unless the file has
+# changed
+
+proc xcircuit::xschem::toggleraw {file type} {
+   set file [xcircuit::graphs::locate $file]
+   if {[xcircuit::graphs::isloaded $file $type]} {
+      xcircuit::unloadraw
+   } else {
+      xcircuit::loadraw $file $type
+   }
+}
+
+# Add a variable to all files that are loaded for this page
+
+proc xcircuit::xschem::addvariable {name expr} {
+   variable ::xcircuit::graphs::data
+
+   set used {}
+   foreach handle [xcircuit::graphs::onpage] {
+      if {![info exists data($handle)]} continue
+      set id [lindex $data($handle) 0]
+      if {$id ni $used} {
+	 if {$expr == {}} {set expr 0}
+	 if {[catch {xcircuit::rawfile add $id $name $expr} message]} {
+	    set problem $message
+	 } else {
+	    set done 1
+	 }
+      }
+      lappend used $id
+   }
+   if {$used == {}} {error "No raw file is loaded"}
+   if {![info exists done]} {error $problem}
+   foreach handle [xcircuit::graphs::onpage] {xcircuit::graphs::redraw $handle}
+   xcircuit::scope update
+}
+
+proc xcircuit::xschem::showpage {file} {
+   variable origin
+
+   set name [file rootname [file tail $file]]
+   if {![info exists origin($name)] || $origin($name) ne [file dirname $file]} {
+      return 0
+   }
+   foreach page [xcircuit::page list] {
+      if {[lindex [xcircuit::page $page label] 0] eq $name} {
+	 xcircuit::page $page
+	 return 1
+      }
+   }
+   return 0
+}
+
+proc xcircuit::xschem::openschematic {name} {
+   if {[regexp {^https?://} $name]} {return [openurl $name]}
+   set file $name
+   if {[file pathtype $file] != "absolute"} {
+      set file [find $name [pagedir]]
+   }
+   if {![file isfile $file]} {error "There is no schematic $name"}
+
+   # Go to its page.  If it has one already, then do not read it again.
+
+   if {![showpage $file]} {
+      xcircuit::page load $file
+      showpage $file
+   }
+}
+
+proc xcircuit::xschem::openurl {name args} {
+   variable launching
+
+   if {!$launching} return
+   if {![regexp {^(https?|file)://} $name]} {
+      set file [find $name [pagedir]]
+      if {$file == {}} {
+	 set file [file join [pagedir] $name]
+	 if {![file exists $file]} {error "There is no file $name"}
+      }
+      if {[file extension $file] == ".sch"} {return [openschematic $file]}
+      set name $file
+   }
+   foreach program {xdg-open open} {
+      set path [auto_execok $program]
+      if {$path == {}} continue
+      exec {*}$path $name >& /dev/null &
+      return
+   }
+   error "There is no program to open $name"
+}
+
+# Output of a command.  A file xschemrc is not supposed to say anything.
+
+proc xcircuit::xschem::output {args} {
+   variable launching
+
+   if {!$launching} return
+   if {[lindex $args 0] == "-nonewline"} {set args [lrange $args 1 end]}
+   if {[llength $args] == 1 || [lindex $args 0] in {stdout stderr}} {
+      ::puts stdout [lindex $args end]
+   } else {
+      variable child
+      interp invokehidden $child puts {*}$args
+   }
+}
+
+proc xcircuit::xschem::alert {text args} {
+   xcircuit::sim::message $text
+}
+
+# Show a text file
+
+proc xcircuit::xschem::textwindow {name args} {
+   variable launching
+
+   if {!$launching} return
+   set file $name
+   if {![file isfile $file]} {error "There is no file $name"}
+   if {[info commands toplevel] == {}} return
+   set number 1
+   while {[winfo exists .text$number]} {incr number}
+   set window [toplevel .text$number]
+   wm title $window [file tail $file]
+   text $window.text -width 90 -height 40 -wrap none -font {Courier 11} \
+	-yscrollcommand [list $window.scroll set]
+   scrollbar $window.scroll -command [list $window.text yview]
+   pack $window.scroll -side right -fill y
+   pack $window.text -side left -fill both -expand true
+   set fd [open $file r]
+   $window.text insert end [read $fd 2000000]
+   close $fd
+   $window.text configure -state disabled
 }

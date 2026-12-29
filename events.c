@@ -1798,7 +1798,7 @@ Boolean compatible_function(int function)
 		TRUE : FALSE;
 	 break;
 
-      case XCF_SelectBox: case XCF_Wire:
+      case XCF_SelectBox: case XCF_Wire: case XCF_Action:
       case XCF_Delete: case XCF_Rescale:
       case XCF_Pin_Label: case XCF_Pin_Global:
       case XCF_Info_Label: case XCF_Connectivity:
@@ -1935,6 +1935,143 @@ int eventdispatch(int keywstate, int x, int y)
 }
 
 /*----------------------------------------------------------------------*/
+/* The instances from the page down to the object in which the last	*/
+/* action was, if some of them pass actions through (see below).	*/
+/* These are copies, because an instance may be deleted.		*/
+/*----------------------------------------------------------------------*/
+
+#ifdef TCL_WRAPPER
+
+#define MAXACTIONLEVELS 20
+
+static struct {
+   XPoint position;
+   float scale;
+   float rotation;
+} actionpath[MAXACTIONLEVELS];
+
+static int actionlevels = 0;
+
+/*----------------------------------------------------------------------*/
+/* The position in this object of a point in the window			*/
+/*----------------------------------------------------------------------*/
+
+XPoint action_position(int x, int y)
+{
+   XPoint point;
+   Matrix inverse;
+   int i;
+
+   window_to_user(x, y, &point);
+   for (i = 0; i < actionlevels; i++) {
+      UResetCTM(&inverse);
+      UPreMultCTM(&inverse, actionpath[i].position, actionpath[i].scale,
+		actionpath[i].rotation);
+      InvertCTM(&inverse);
+      UTransformbyCTM(&inverse, &point, &point, 1);
+   }
+   return point;
+}
+
+#endif
+
+/*----------------------------------------------------------------------*/
+/* Do the action of the instance at the cursor (areawin->save).  If	*/
+/* instances overlap, it is the smallest one.  What the action is, is	*/
+/* determined by the Tcl procedure "xcircuit::action".  This does not	*/
+/* depend on what is selected.  If the action is "passthru", then it is	*/
+/* the action of the instance at the cursor inside of that one, which	*/
+/* has a handle like "<outer>/<inner>".  If the action is "passthru	*/
+/* <command>", then this command is the action where nothing is inside.	*/
+/* The position of the cursor inside of the instance is also passed.	*/
+/*----------------------------------------------------------------------*/
+
+void instance_action()
+{
+#ifdef TCL_WRAPPER
+   objinstptr outer = areawin->topinstance;
+   genericptr *pgen, found;
+   short llx, lly, urx, ury;
+   int i, area, smallest;
+   XPoint point = areawin->save;
+   Matrix inverse;
+   oparamptr ops;
+   stringpart *part;
+   Boolean passthru = FALSE, other = FALSE;
+   Tcl_Obj *cmd[4];
+
+   cmd[1] = Tcl_NewObj();
+   Tcl_IncrRefCount(cmd[1]);
+   actionlevels = 0;
+
+   while (1) {
+      found = NULL;
+      smallest = 0;
+      for (pgen = outer->thisobject->plist; pgen < outer->thisobject->plist +
+		outer->thisobject->parts; pgen++) {
+	 if (!IS_OBJINST(*pgen)) continue;
+	 llx = lly = 32767;
+	 urx = ury = -32768;
+	 calcbboxsingle(pgen, outer, &llx, &lly, &urx, &ury);
+	 if (point.x < llx || point.x > urx || point.y < lly || point.y > ury)
+	    continue;
+	 area = (int)(urx - llx) * (int)(ury - lly);
+	 if (found == NULL || area <= smallest) {
+	    found = *pgen;
+	    smallest = area;
+	 }
+      }
+      if (found == NULL) {
+	 if (other) break;
+	 Tcl_DecrRefCount(cmd[1]);
+	 return;
+      }
+      if (outer != areawin->topinstance) Tcl_AppendToObj(cmd[1], "/", 1);
+      outer = TOOBJINST(&found);
+      Tcl_AppendPrintfToObj(cmd[1], "H%08lX", (unsigned long)outer);
+
+      if (outer->scale == 0.0) break;
+      UResetCTM(&inverse);
+      UPreMultCTM(&inverse, outer->position, outer->scale, outer->rotation);
+      InvertCTM(&inverse);
+      UTransformbyCTM(&inverse, &point, &point, 1);
+
+      /* Is the action the one of something inside? */
+
+      passthru = other = FALSE;
+      ops = find_param(outer, "action");
+      if (ops != NULL && ops->type == XC_STRING) {
+	 for (part = ops->parameter.string; part != NULL &&
+		part->type != TEXT_STRING && part->type != PARAM_END;
+		part = part->nextpart);
+	 if (part != NULL && part->type == TEXT_STRING) {
+	    char *text = (char *)part->data.string;
+	    passthru = !strcmp(text, "passthru") ? TRUE : FALSE;
+	    other = !strncmp(text, "passthru ", 9) ? TRUE : FALSE;
+	 }
+      }
+      if ((!passthru && !other) || actionlevels == MAXACTIONLEVELS) break;
+      actionpath[actionlevels].position = outer->position;
+      actionpath[actionlevels].scale = outer->scale;
+      actionpath[actionlevels++].rotation = outer->rotation;
+   }
+
+   cmd[0] = Tcl_NewStringObj("xcircuit::action", -1);
+   Tcl_IncrRefCount(cmd[0]);
+   cmd[2] = Tcl_NewIntObj((int)point.x);
+   Tcl_IncrRefCount(cmd[2]);
+   cmd[3] = Tcl_NewIntObj((int)point.y);
+   Tcl_IncrRefCount(cmd[3]);
+   if (Tcl_EvalObjv(xcinterp, 4, cmd, TCL_EVAL_GLOBAL) != TCL_OK) {
+      snprintf(_STR2, 250, "%s", Tcl_GetStringResult(xcinterp));
+      Wprintf("%s", _STR2);
+   }
+   Tcl_ResetResult(xcinterp);
+   for (i = 0; i < 4; i++) Tcl_DecrRefCount(cmd[i]);
+#endif
+}
+
+/*----------------------------------------------------------------------*/
 /* Dispatch actions by function number.  Note that the structure of	*/
 /* this function is closely tied to the routine compatible_function().	*/
 /*----------------------------------------------------------------------*/
@@ -1942,6 +2079,14 @@ int eventdispatch(int keywstate, int x, int y)
 int functiondispatch(int function, short value, int x, int y)
 {
    int result = 0;
+
+   /* Elements that are selected inside of an instance, such as in	*/
+   /* Action mode, are not visible as selected.  Nothing that is done	*/
+   /* in the window is meant for them.					*/
+
+   if (areawin->hierstack != NULL && eventmode == NORMAL_MODE &&
+		function != XCF_Action)
+      unselect_all();
 
    switch (eventmode) {
       case MOVE_MODE:
@@ -2119,6 +2264,9 @@ int functiondispatch(int function, short value, int x, int y)
 	 break;
       case XCF_Pan:
 	 panrefresh(value, x, y, 0.3);
+	 break;
+      case XCF_Action:
+	 instance_action();
 	 break;
       case XCF_Double_Snap:
 	 setsnap(1);
@@ -2522,6 +2670,13 @@ void keyhandler(xcWidget w, caddr_t clientdata, XKeyEvent *event)
 	 /* the current eventmode.  If so, set the HOLD timer.		*/
 
 	 func = boundfunction(areawin->area, keywstate | HOLD_MASK, NULL);
+
+	 /* An action is done at once, because it can drag something */
+
+	 if (eventmode == NORMAL_MODE && boundfunction(areawin->area,
+			keywstate, NULL) == XCF_Action)
+	    func = -1;
+
 	 if (func != -1) {
             areawin->save.x = event->x;
             areawin->save.y = event->y;
@@ -3941,6 +4096,7 @@ void exchange()
       return;
    }
 
+   save_window_selects();
    selectno = areawin->selectlist;
    orderlist = (short *)malloc(topobject->parts * sizeof(short));
    for (i = 0; i < topobject->parts; i++) *(orderlist + i) = i;
@@ -3963,6 +4119,7 @@ void exchange()
       *(orderlist + *selectno) = *(orderlist + *(selectno + 1));
       *(orderlist + *(selectno + 1)) = i;
    }
+   restore_window_selects();
    register_for_undo(XCF_Reorder, UNDO_MORE, areawin->topinstance,
 		orderlist, topobject->parts);
 
@@ -4235,6 +4392,12 @@ void elementvflip(XPoint *position)
 
 void deletebutton(int x, int y)
 {
+   if (areawin->hierstack != NULL) {
+      /* The selections are not in this object */
+      unselect_all();
+      Wprintf("Descend into the object to delete a part of it.");
+      return;
+   }
    UNUSED(x); UNUSED(y);
 
    if (checkselect(ALL_TYPES)) {
@@ -4268,9 +4431,11 @@ void delete_one_element(objinstptr thisinstance, genericptr thiselement)
 
    if (genobj == thisobject->plist + thisobject->parts) return;
 
+   save_window_selects();
    for (++genobj; genobj < thisobject->plist + thisobject->parts; genobj++)
       *(genobj - 1) = *genobj;
    thisobject->parts--;
+   restore_window_selects();
 
    if (pinchange) setobjecttype(thisobject);
    incr_changes(thisobject);
@@ -4309,6 +4474,7 @@ objectptr delete_element(objinstptr thisinstance, short *slist, int selects,
       SetForeground(dpy, areawin->gc, BACKGROUND);
    }
 
+   save_window_selects();
    for (selectobj = slist; selectobj < slist + selects; selectobj++) {
       genobj = thisobject->plist + *selectobj;
       if (drawmode) easydraw(*selectobj, DOFORALL);
@@ -4325,6 +4491,8 @@ objectptr delete_element(objinstptr thisinstance, short *slist, int selects,
       thisobject->parts--;
       reviseselect(slist, selects, selectobj);
    }
+   restore_window_selects();
+   redraw_other_windows(thisobject);
    if (pinchange) setobjecttype(thisobject);
 
    if (slist == areawin->selectlist)
@@ -4415,9 +4583,9 @@ short *xc_undelete(objinstptr thisinstance, objectptr delobj, short mode,
 
    for (regen = delobj->plist; regen < delobj->plist + delobj->parts; regen++) {
       PLIST_INCR(thisobject);
-      if (olist == NULL) {
+      if (olist == NULL || *(olist + count) > thisobject->parts) {
          *(slist + count) = thisobject->parts;
-         *(topobject->plist + topobject->parts) = *regen;
+         *(thisobject->plist + thisobject->parts) = *regen;
       }
       else {
          *(slist + count) = *(olist + count);
@@ -5281,11 +5449,9 @@ void delete_tagged(objinstptr thisinst) {
 	          if (*sobj > stmp) (*sobj)--;
 	    }
 
-	    /* Also ensure that this element is not referenced in any	*/
-	    /* netlist.   If it is, remove it and mark the netlist as	*/
-	    /* invalid.							*/
+	    /* delete_element() has removed it from the netlist. */
 
-	    remove_netlist_element(thisobject, *pgen);
+	    invalidate_netlist(thisobject);
 	 }
       }
    }
@@ -6614,6 +6780,7 @@ void draw_grids(void)
 void draw_fixed(void)
 {
    Boolean old_ongoing;
+   pushlistptr selstack;
 #ifndef HAVE_CAIRO
    Window old_window;
 #endif /* !HAVE_CAIRO */
@@ -6724,11 +6891,17 @@ void draw_fixed(void)
 
    SetForeground(dpy, areawin->gc, FOREGROUND);
 
-   /* Initialize hierstack */
-   if (areawin->hierstack) free_stack(&areawin->hierstack);
+   /* Initialize hierstack.  It is used for the drawing, but it also	*/
+   /* belongs to the selections, if they are inside of an instance.	*/
+   selstack = areawin->hierstack;
+   areawin->hierstack = NULL;
    UDrawObject(areawin->topinstance, TOPLEVEL, FOREGROUND,
 		xobjs.pagelist[areawin->page]->wirewidth, &areawin->hierstack);
    if (areawin->hierstack) free_stack(&areawin->hierstack);
+   if (areawin->selects > 0)
+      areawin->hierstack = selstack;
+   else
+      free_stack(&selstack);
 
 #ifdef HAVE_CAIRO 
    if (areawin->fixed_pixmap)
@@ -6764,7 +6937,9 @@ void drawwindow(xcWidget w, caddr_t clientdata, caddr_t calldata)
 #endif /* !HAVE_CAIRO */
 
    /* Sanity check---specifically to track down an error */
-   if ((areawin->selects == 1) && *(areawin->selectlist) >= topobject->parts) {
+   /* (selections inside of an instance are not in the list of topobject) */
+   if ((areawin->selects == 1) && (areawin->hierstack == NULL) &&
+		*(areawin->selectlist) >= topobject->parts) {
       Wprintf("Internal error!");
       areawin->selects = 0;
       unselect_all();
@@ -6813,8 +6988,61 @@ void drawwindow(xcWidget w, caddr_t clientdata, caddr_t calldata)
 }
 
 /*----------------------------------------------------------------------*/
-/* Draw the current window (areawin).  Check if other windows contain	*/
-/* the same object or one of its ancestors.  If so, redraw them, too.	*/
+/* Is "thisobj" the object "contained", or is that a part of it, on any	*/
+/* level?								*/
+/*----------------------------------------------------------------------*/
+
+static Boolean shows_object(objectptr thisobj, objectptr contained)
+{
+   genericptr *gen;
+
+   if (thisobj == contained) return TRUE;
+   for (gen = thisobj->plist; gen < thisobj->plist + thisobj->parts; gen++)
+      if (*gen != NULL && IS_OBJINST(*gen))
+	 if (shows_object(TOOBJINST(gen)->thisobject, contained)) return TRUE;
+   return FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* An object was changed in the current window.  All other windows which*/
+/* show it must be drawn again, not from their stored image, the next	*/
+/* time that drawarea() is called.  This is done soon in any case.	*/
+/*----------------------------------------------------------------------*/
+
+#ifdef TCL_WRAPPER
+static void draw_when_idle(ClientData clientData)
+{
+   UNUSED(clientData);
+
+   if (areawin != NULL && areawin->topinstance != NULL)
+      drawarea(NULL, NULL, NULL);
+}
+#endif
+
+void redraw_other_windows(objectptr thisobj)
+{
+   XCWindowDataPtr thiswin;
+   Boolean found = FALSE;
+
+   for (thiswin = xobjs.windowlist; thiswin != NULL; thiswin = thiswin->next) {
+      if (thiswin == areawin || thiswin->topinstance == NULL) continue;
+      if (thiswin->redraw_needed ||
+		shows_object(thiswin->topinstance->thisobject, thisobj)) {
+	 thiswin->redraw_needed = True;
+	 found = TRUE;
+      }
+   }
+#ifdef TCL_WRAPPER
+   if (found) {
+      Tcl_CancelIdleCall(draw_when_idle, NULL);
+      Tcl_DoWhenIdle(draw_when_idle, NULL);
+   }
+#endif
+}
+
+/*----------------------------------------------------------------------*/
+/* Draw the current window (areawin), and all other windows.  These use	*/
+/* their stored image, unless redraw_other_windows() was called.	*/
 /*----------------------------------------------------------------------*/
 
 void drawarea(xcWidget w, caddr_t clientdata, caddr_t calldata)
@@ -6832,8 +7060,8 @@ void drawarea(xcWidget w, caddr_t clientdata, caddr_t calldata)
    for (thiswin = xobjs.windowlist;  thiswin != NULL; thiswin = thiswin->next) {
       if (thiswin == focuswin) continue;
 
-      /* Note:  need to check ancestry here, not just blindly redraw	*/
-      /* all the windows all the time.					*/
+      /* Not while the selections do not match the parts lists */
+      if (window_selects_saved()) break;
       areawin = thiswin;
 
 #ifdef HAVE_CAIRO

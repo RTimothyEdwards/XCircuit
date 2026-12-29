@@ -29,6 +29,10 @@
 #include <unistd.h>
 #endif
 
+#ifndef TCL_SIZE_MAX
+typedef int Tcl_Size;
+#endif
+
 #include "xcircuit.h"
 #include "colordefs.h"
 #include "prototypes.h"
@@ -118,6 +122,12 @@ typedef struct _xssymbol {
     Boolean probe;		/* Only shows simulation results	*/
     Boolean netlisted;
     Boolean loaded;		/* Its schematic has been read		*/
+    Boolean separate;		/* Its schematic is not a subcircuit	*/
+    char **globalnet;		/* Names of the global nets in it	*/
+    int nglobals;
+    struct _xssymbol **uses;	/* Subcircuits in its schematic		*/
+    int nuses;
+    Boolean visited;
     struct _xssymbol *next;
 } xssymbol;
 
@@ -271,15 +281,16 @@ static void add_attrib(char **text, char *key, char *value)
 /* NULL if there was an error or the result is an empty string.		*/
 /*----------------------------------------------------------------------*/
 
-static char *call_tcl(char *proc, char *arg1, char *arg2)
+static char *call_tcl3(char *proc, char *arg1, char *arg2, char *arg3)
 {
-    Tcl_Obj *objv[3];
+    Tcl_Obj *objv[4];
     char *result = NULL;
     int i, objc = 0;
 
     objv[objc++] = Tcl_NewStringObj(proc, -1);
     if (arg1 != NULL) objv[objc++] = Tcl_NewStringObj(arg1, -1);
     if (arg2 != NULL) objv[objc++] = Tcl_NewStringObj(arg2, -1);
+    if (arg3 != NULL) objv[objc++] = Tcl_NewStringObj(arg3, -1);
     for (i = 0; i < objc; i++) Tcl_IncrRefCount(objv[i]);
 
     if (Tcl_EvalObjv(xcinterp, objc, objv, TCL_EVAL_GLOBAL) != TCL_OK)
@@ -290,6 +301,11 @@ static char *call_tcl(char *proc, char *arg1, char *arg2)
     for (i = 0; i < objc; i++) Tcl_DecrRefCount(objv[i]);
     Tcl_ResetResult(xcinterp);
     return result;
+}
+
+static char *call_tcl(char *proc, char *arg1, char *arg2)
+{
+    return call_tcl3(proc, arg1, arg2, NULL);
 }
 
 /* Return a copy of an attribute value, after evaluating any Tcl */
@@ -734,7 +750,7 @@ static void add_inst_param(objinstptr inst, char *key, char *value)
 
     if (def == NULL) return;
     if (def->type == XC_STRING && !is_expression(value) &&
-		!textcomp(def->parameter.string, value, NULL)) return;
+		!textcomp(unlinkparam(def->parameter.string), value, NULL)) return;
 
     /* An expression can only be replaced by another expression */
     ops = new_param(key, value, (def->type == XC_EXPR) ? TRUE : FALSE);
@@ -1205,6 +1221,68 @@ static void draw_segments(objectptr obj, segment *seg, int number, Boolean in_pa
     free(points);
 }
 
+/* A graph of simulation results becomes an object (see lib/tcl/graph.tcl) */
+
+static Boolean draw_graph(objectptr obj, record *rec, double dx, double dy)
+{
+    objinstptr *newinst;
+    attrib *attr;
+    Tcl_Obj *box, *list, *colors;
+    unsigned long handle;
+    char *result, *value, *end, autoload[10], position[30];
+    int x, y, n, number;
+    Boolean okay = FALSE;
+
+    if (comparing) return TRUE;		/* See same_schematic() */
+
+    box = Tcl_NewListObj(0, NULL);
+    Tcl_ListObjAppendElement(NULL, box,
+	Tcl_NewIntObj(to_xc(min(rec->v[0], rec->v[2]) + dx)));
+    Tcl_ListObjAppendElement(NULL, box,
+	Tcl_NewIntObj(to_xc(-max(rec->v[1], rec->v[3]) + dy)));
+    Tcl_ListObjAppendElement(NULL, box,
+	Tcl_NewIntObj(to_xc(max(rec->v[0], rec->v[2]) + dx)));
+    Tcl_ListObjAppendElement(NULL, box,
+	Tcl_NewIntObj(to_xc(-min(rec->v[1], rec->v[3]) + dy)));
+    list = Tcl_NewListObj(0, NULL);
+    colors = Tcl_NewListObj(0, NULL);
+    for (attr = rec->attr; attr != NULL; attr = attr->next) {
+	Tcl_ListObjAppendElement(NULL, list, Tcl_NewStringObj(attr->key, -1));
+	value = attr->value;
+	Tcl_ListObjAppendElement(NULL, list, Tcl_NewStringObj(value, -1));
+	if (!strcmp(attr->key, "color"))
+	    for (end = value; (n = strtol(end, &result, 10)), result != end;
+			end = result)
+		Tcl_ListObjAppendElement(NULL, colors,
+			Tcl_NewIntObj(layer_color(n)));
+    }
+    Tcl_IncrRefCount(box);
+    Tcl_IncrRefCount(list);
+    Tcl_IncrRefCount(colors);
+    result = call_tcl3("xcircuit::graphs::import", Tcl_GetString(box),
+		Tcl_GetString(list), Tcl_GetString(colors));
+    Tcl_DecrRefCount(box);
+    Tcl_DecrRefCount(list);
+    Tcl_DecrRefCount(colors);
+    if (result == NULL) return FALSE;
+
+    *autoload = '\0';
+    number = sscanf(result, "H%lx %*s %d %d %9s", &handle, &x, &y, autoload);
+    if (number >= 3) {
+	NEW_OBJINST(newinst, obj);
+	instancedefaults(*newinst, (objectptr)handle, x, y);
+	(*newinst)->color = DEFAULTCOLOR;
+	(*newinst)->style |= INST_NONETLIST;
+	calcbboxinst(*newinst);
+	*strchr(result, ' ') = '\0';
+	sprintf(position, "%d %d", x, y);
+	free(call_tcl3("xcircuit::graphs::imported", result, position, autoload));
+	okay = TRUE;
+    }
+    free(result);
+    return okay;
+}
+
 /* Draw the lines, boxes, polygons and arcs in a file.  "dx" and "dy"	*/
 /* are added to all coordinates.  Colors are only used if "use_color" is */
 /* TRUE.  Returns the number of items drawn.				*/
@@ -1235,7 +1313,8 @@ static int draw_graphics(objectptr obj, xsfile *file, double dx, double dy,
 	    continue;
 	}
 	if (flags != NULL && strstr(flags, "graph")) {
-	    num_graphs++;
+	    if (is_page && draw_graph(obj, rec, dx, dy)) count++;
+	    else num_graphs++;
 	    continue;
 	}
 	count++;
@@ -1475,6 +1554,9 @@ static void add_to_library(objectptr obj)
     checkname(obj);
 }
 
+static oparamptr plain_param(char *key, char *value);
+static void add_action(xssymbol *sym);
+
 /* Make parameters for all attributes that the symbol has a use for */
 
 static void make_params(xssymbol *sym, xsfile *file)
@@ -1533,6 +1615,14 @@ static void make_params(xssymbol *sym, xsfile *file)
 	    if (param_key(attr->key) != NULL)
 		add_param(sym->obj, param_key(attr->key), attr->value);
 
+    text = get_attrib(sym->global, "type");
+    if ((text != NULL && !strcmp(text, "launcher")) ||
+		get_attrib(sym->templ, "tclcommand") != NULL ||
+		get_attrib(sym->templ, "url") != NULL)
+	add_action(sym);
+    if (sym->separate)
+	add_param(sym->obj, "action", "xcircuit::xschem::descend %h");
+
     /* Attributes that refer to others need those, too */
 
     for (i = 0; i < 2; i++)
@@ -1549,6 +1639,28 @@ static void make_params(xssymbol *sym, xsfile *file)
 		free(key);
 	    }
 	}
+}
+
+/* Some elements do something when they are clicked on, such as a	*/
+/* "launcher" symbol.  This is Tcl in "tclcommand", or a file or address */
+/* in "url".  xschem only uses those of the instance, not of the symbol.	*/
+
+static Boolean is_command(char *key)
+{
+    return (!strcmp(key, "tclcommand") || !strcmp(key, "url")) ? TRUE : FALSE;
+}
+
+static void add_action(xssymbol *sym)
+{
+    static char *keys[] = {"tclcommand", "url", "action"};
+    oparamptr *last;
+    int i;
+
+    for (i = 0; i < 3; i++) {
+	if (match_param(sym->obj, keys[i]) != NULL) continue;
+	for (last = &sym->obj->params; *last != NULL; last = &(*last)->next);
+	*last = plain_param(keys[i], (i == 2) ? "xcircuit::xschem::launch %h" : "");
+    }
 }
 
 /* Is it one word, which may be a parameter or a pin? */
@@ -1786,6 +1898,65 @@ static char *alternate_schematic(attrib *attr, char *name)
     return NULL;
 }
 
+/* Is a schematic something of its own, such as a testbench?  In a list	*/
+/* of testbenches, each one is often a symbol without pins, which is only */
+/* there to open the schematic.  If the schematic has no ports either,	*/
+/* then no signal can go in or out.  Only when it uses global nets it may */
+/* be a real subcircuit, unless it has its own commands for the simulator. */
+
+static Boolean is_separate(char *filename)
+{
+    xsfile *file = read_file(filename), *symfile;
+    record *rec;
+    attrib *attr;
+    char *dir, *name, *found, *type, *net;
+    int i;
+    Boolean has_port = FALSE, has_commands = FALSE, has_global = FALSE;
+
+    if (file == NULL) return FALSE;
+    dir = strdup(filename);
+    if ((name = strrchr(dir, '/')) != NULL) *name = '\0';
+
+    for (i = 0; i < file->number && !has_port; i++) {
+	rec = file->rec + i;
+	if (rec->type != 'C') continue;
+	symfile = rec->embedded;
+	if (symfile == NULL) {
+	    name = evaluate(rec->text);
+	    found = call_tcl("xcircuit::xschem::find", name, dir);
+	    free(name);
+	    if (found == NULL) continue;
+	    if (strstr(found, ".sch") == NULL) symfile = read_file(found);
+	    free(found);
+	    if (symfile == NULL) continue;
+	}
+	attr = parse_attribs(symfile->global);
+	type = get_attrib(attr, "type");
+	if (type != NULL) {
+	    if (!strcmp(type, "ipin") || !strcmp(type, "opin") ||
+			!strcmp(type, "iopin"))
+		has_port = TRUE;
+	    else if (!strcmp(type, "netlist_commands") &&
+			!attrib_is(rec->attr, "only_toplevel", "false"))
+		has_commands = TRUE;
+	    else if (!strcmp(type, "label")) {
+		net = get_attrib(rec->attr, "global");
+		if (net == NULL) net = get_attrib(attr, "global");
+		if (is_true(net)) {
+		    net = get_attrib(rec->attr, "lab");
+		    if (net == NULL || (strcmp(net, "0") && strcasecmp(net, "gnd")))
+			has_global = TRUE;
+		}
+	    }
+	}
+	free_attribs(attr);
+	if (rec->embedded == NULL) free_file(symfile);
+    }
+    free(dir);
+    free_file(file);
+    return (!has_port && (has_commands || !has_global)) ? TRUE : FALSE;
+}
+
 /* Find a symbol, or read it if this is the first time it is used.	*/
 /* "attr" is the attributes of the instance, which may say that it uses	*/
 /* another schematic than other instances of the same symbol.		*/
@@ -1932,6 +2103,11 @@ static xssymbol *get_symbol(char *ref, char *dir, attrib *attr, xsfile *embedded
 	    free(subdir);
 	}
 	sym->netlisted = (sym->schematic != NULL) ? TRUE : FALSE;
+	if (sym->netlisted && sym->npins == 0 && is_separate(sym->schematic)) {
+	    sym->separate = TRUE;
+	    if (sym->format != NULL) free(sym->format);
+	    sym->format = NULL;
+	}
     }
 
     if (sym->class == SYM_DEVICE || sym->class == SYM_LABEL ||
@@ -2328,7 +2504,14 @@ static void draw_instance(sheet *sh, record *rec, xssymbol *sym)
 	key = param_key(attr->key);
 	if (key == NULL) continue;
 	if (!strcmp(key, "savecurrent")) continue;
-	if (match_param(sym->obj, key) != NULL)
+	if (is_command(key)) {
+	    if (*attr->value == '\0') continue;
+	    add_action(sym);
+	    ops = plain_param(key, attr->value);
+	    ops->next = inst->params;
+	    inst->params = ops;
+	}
+	else if (match_param(sym->obj, key) != NULL)
 	    add_inst_param(inst, key, attr->value);
 
 	/* xschem only uses this one if it is in the instance */
@@ -2611,11 +2794,6 @@ static void draw_commands(sheet *sh, record *rec, xssymbol *sym)
     free(text);
 }
 
-/* Names of all global nets of this import, for the ".GLOBAL" statement	*/
-
-static char **all_globals = NULL;
-static int num_globals = 0;
-
 static void add_name(char ***list, int *number, char *name)
 {
     int i;
@@ -2629,8 +2807,32 @@ static void add_name(char ***list, int *number, char *name)
 /* Draw the schematic in "file" on a page.  If "parent" is not NULL then */
 /* it is the symbol that this is the schematic of.			*/
 
+/* Add the global nets of a schematic and its subcircuits to a list	*/
+
+static void find_globals(xssymbol *sym, char ***list, int *number)
+{
+    int i;
+
+    if (sym->visited) return;
+    sym->visited = TRUE;
+    for (i = 0; i < sym->nglobals; i++) add_name(list, number, sym->globalnet[i]);
+    for (i = 0; i < sym->nuses; i++)
+	if (!sym->uses[i]->separate) find_globals(sym->uses[i], list, number);
+}
+
+static void free_names(char ***list, int *number)
+{
+    while (*number > 0) free((*list)[--(*number)]);
+    if (*list != NULL) free(*list);
+    *list = NULL;
+}
+
+/* "info" gets the names of the global nets, and the subcircuits.  It is */
+/* also the symbol, unless this is the schematic that the user has asked */
+/* for.									*/
+
 static Boolean draw_schematic(objectptr page, xsfile *file, char *filename,
-	xssymbol *parent)
+	xssymbol *parent, xssymbol *info)
 {
     sheet sh;
     record *rec;
@@ -2647,7 +2849,12 @@ static Boolean draw_schematic(objectptr page, xsfile *file, char *filename,
 
     memset(&sh, 0, sizeof(sheet));
     sh.page = page;
+    if (parent != NULL && parent->separate) parent = NULL;
     sh.is_top = (parent == NULL) ? TRUE : FALSE;
+    free_names(&info->globalnet, &info->nglobals);
+    info->nuses = 0;
+    info->uses = (xssymbol **)realloc(info->uses,
+		(file->number + 1) * sizeof(xssymbol *));
     sh.number = 1;
     if (!find_origin(file, &sh.dx, &sh.dy, &sh.below)) {
 	Wprintf("Schematic %s is too large for a page.", filename);
@@ -2665,6 +2872,7 @@ static Boolean draw_schematic(objectptr page, xsfile *file, char *filename,
 	if (rec->type != 'C') continue;
 	sym = symlist[i] = get_symbol(rec->text, dir, rec->attr, rec->embedded);
 	if (sym->class == SYM_MISSING) num_missing++;
+	if (sym->netlisted) info->uses[info->nuses++] = sym;
 	for (j = 0; j < sym->npins; j++)
 	    if (strpbrk(sym->pin[j].name, "[,*") != NULL) has_bus = TRUE;
 	if (sym->class == SYM_TAP) has_bus = TRUE;
@@ -2676,7 +2884,7 @@ static Boolean draw_schematic(objectptr page, xsfile *file, char *filename,
 	    if (name != NULL && *name != '\0') {
 		value = evaluate(name);
 		add_name(&sh.global, &sh.nglobals, value);
-		if (strcmp(value, "0")) add_name(&all_globals, &num_globals, value);
+		if (strcmp(value, "0")) add_name(&info->globalnet, &info->nglobals, value);
 		free(value);
 	    }
 	}
@@ -2910,14 +3118,14 @@ static void finish_page(char *name)
 /* be read.								*/
 /*----------------------------------------------------------------------*/
 
-Boolean importxschem(char *filename)
+static Boolean import_file(char *filename)
 {
     xsfile *file;
-    xssymbol *sym;
+    xssymbol *sym, top, **pagesym = NULL;
     objinstptr *newinst;
     char *path, name[80], *dir;
     short *pages = NULL;
-    int startpage = areawin->page, i;
+    int startpage = areawin->page, i, n;
     Boolean is_symbol, result = TRUE;
 
     path = strdup(filename);
@@ -2970,9 +3178,12 @@ Boolean importxschem(char *filename)
 	startpage = areawin->page;
     }
 
-    if (draw_schematic(topobject, file, path, NULL)) {
+    memset(&top, 0, sizeof(xssymbol));
+    if (draw_schematic(topobject, file, path, NULL, &top)) {
 	finish_page(name);
 	pages = (short *)malloc(sizeof(short));
+	pagesym = (xssymbol **)malloc(sizeof(xssymbol *));
+	pagesym[num_pages] = &top;
 	pages[num_pages++] = startpage;
 
 	/* Subcircuits.  Each may add more symbols to the list. */
@@ -2987,40 +3198,51 @@ Boolean importxschem(char *filename)
 	    sym->loaded = TRUE;
 	    if ((subfile = read_file(sym->schematic)) == NULL) continue;
 	    go_to_blank_page(startpage);
-	    if (draw_schematic(topobject, subfile, sym->schematic, sym)) {
+	    if (draw_schematic(topobject, subfile, sym->schematic, sym, sym)) {
 		schemassoc(topobject, sym->obj);
 		finish_page(NULL);
 		pages = (short *)realloc(pages, (num_pages + 1) * sizeof(short));
+		pagesym = (xssymbol **)realloc(pagesym,
+			(num_pages + 1) * sizeof(xssymbol *));
+		pagesym[num_pages] = sym;
 		pages[num_pages++] = areawin->page;
 	    }
 	    free_file(subfile);
 	}
-	newpage(startpage);
 
-	if (num_globals > 0) {
+	/* Each schematic that can be simulated needs a list of the global	*/
+	/* nets, in itself and in all of its subcircuits.			*/
+
+	for (n = 0; n < num_pages; n++) {
 	    sheet sh;
-	    char *text;
-	    int len = 0;
+	    char *text, **globals = NULL;
+	    int len = 0, num_globals = 0;
 
+	    if (n > 0 && !pagesym[n]->separate) continue;
+	    for (sym = symbols; sym != NULL; sym = sym->next) sym->visited = FALSE;
+	    find_globals(pagesym[n], &globals, &num_globals);
+	    if (num_globals == 0) continue;
+	    newpage(pages[n]);
 	    memset(&sh, 0, sizeof(sheet));
 	    sh.page = topobject;
 	    sh.below = topobject->bbox.lowerleft.y - 64;
-	    for (i = 0; i < num_globals; i++) len += strlen(all_globals[i]) + 9;
+	    for (i = 0; i < num_globals; i++) len += strlen(globals[i]) + 9;
 	    text = (char *)malloc(len + 1);
 	    for (*text = '\0', i = 0; i < num_globals; i++)
 		sprintf(text + strlen(text), "%s.GLOBAL %s", (i > 0) ? "\n" : "",
-			all_globals[i]);
+			globals[i]);
 	    add_info(&sh, "spice@:", text, NULL, NULL, 0.45);
 	    free(text);
+	    free_names(&globals, &num_globals);
 	    finish_page(NULL);
 	}
+	newpage(startpage);
     }
     else
 	result = FALSE;
-
-    while (num_globals > 0) free(all_globals[--num_globals]);
-    if (all_globals != NULL) free(all_globals);
-    all_globals = NULL;
+    free_names(&top.globalnet, &top.nglobals);
+    if (top.uses != NULL) free(top.uses);
+    if (pagesym != NULL) free(pagesym);
 
     /* More than one page can't be saved as an encapsulated drawing, so	*/
     /* scale each one to fit the paper.					*/
@@ -3048,6 +3270,25 @@ Boolean importxschem(char *filename)
 		(num_pages == 1) ? "" : "s");
     free_file(file);
     free(path);
+    return result;
+}
+
+/* Do not draw each page while reading, or save a backup of what is only	*/
+/* half finished.							*/
+
+Boolean importxschem(char *filename)
+{
+    signed char suspend = xobjs.suspend;
+    Boolean result;
+
+    if (suspend < 0) xobjs.suspend = 0;
+    free(call_tcl("xcircuit::xschem::setreading", "1", NULL));
+    result = import_file(filename);
+    free(call_tcl("xcircuit::xschem::setreading", "0", NULL));
+    if (suspend < 0) {
+	xobjs.suspend = -1;
+	drawarea(NULL, NULL, NULL);
+    }
     return result;
 }
 
@@ -3278,7 +3519,7 @@ static char *param_text(objinstptr inst, oparamptr ops)
 
     switch (ops->type) {
 	case XC_STRING:
-	    return plain_text(ops->parameter.string, inst, FALSE);
+	    return plain_text(unlinkparam(ops->parameter.string), inst, FALSE);
 	case XC_EXPR:
 	    text = evaluate_expr(inst->thisobject, ops, inst);
 	    return (text == NULL) ? strdup("") : text;
@@ -3316,7 +3557,7 @@ static char *object_param(objectptr obj, char *key)
     oparamptr ops = match_param(obj, key);
 
     if (ops == NULL || ops->type != XC_STRING) return NULL;
-    return plain_text(ops->parameter.string, NULL, TRUE);
+    return plain_text(unlinkparam(ops->parameter.string), NULL, TRUE);
 }
 
 /* Name of an object without the name of its library */
@@ -3918,6 +4159,8 @@ static Boolean is_temporary(genericptr elem)
 		TOLABEL(&elem)->string->type == TEXT_STRING) ? TRUE : FALSE;
 }
 
+static Boolean is_page_only(genericptr elem);
+
 static Boolean same_object(objectptr a, objectptr b)
 {
     oparamptr ops, other;
@@ -3928,19 +4171,83 @@ static Boolean same_object(objectptr a, objectptr b)
 	other = match_param(b, ops->key);
 	if (other == NULL || other->type != ops->type) return FALSE;
 	if (ops->type == XC_STRING) {
-	    if (!same_text(plain_text(ops->parameter.string, NULL, TRUE),
-			plain_text(other->parameter.string, NULL, TRUE))) return FALSE;
+	    if (!same_text(plain_text(unlinkparam(ops->parameter.string), NULL, TRUE),
+			plain_text(unlinkparam(other->parameter.string), NULL, TRUE))) return FALSE;
 	}
 	else if (ops->type == XC_EXPR && strcmp(ops->parameter.expr,
 			other->parameter.expr)) return FALSE;
     }
     for (i = j = 0; ; i++, j++) {
-	while (i < a->parts && is_temporary(*(a->plist + i))) i++;
-	while (j < b->parts && is_temporary(*(b->plist + j))) j++;
+	while (i < a->parts && (is_temporary(*(a->plist + i)) ||
+			is_page_only(*(a->plist + i)))) i++;
+	while (j < b->parts && (is_temporary(*(b->plist + j)) ||
+			is_page_only(*(b->plist + j)))) j++;
 	if (i >= a->parts || j >= b->parts) break;
 	if (!same_element(*(a->plist + i), *(b->plist + j))) return FALSE;
     }
     return (i >= a->parts && j >= b->parts) ? TRUE : FALSE;
+}
+
+/* Is this a graph? */
+
+static Boolean is_graph(genericptr elem)
+{
+    objectptr obj;
+    genericptr *gen;
+
+    if (!IS_OBJINST(elem)) return FALSE;
+    obj = TOOBJINST(&elem)->thisobject;
+    if (obj->schemtype != NONETWORK) return FALSE;
+    for (gen = obj->plist; gen < obj->plist + obj->parts; gen++)
+	if (IS_OBJINST(*gen) && !strcmp(bare_name(TOOBJINST(gen)->thisobject),
+		"GRAPHAXES")) return TRUE;
+    return FALSE;
+}
+
+/* Things on a page that are not in a drawing which is made to compare it: */
+/* A graph is not made again, because that would need another object, and */
+/* the list of the global nets is only on the page.			*/
+
+static Boolean is_page_only(genericptr elem)
+{
+    char *text;
+    Boolean result;
+
+    if (is_graph(elem)) return TRUE;
+    if (!IS_LABEL(elem) || TOLABEL(&elem)->pin != INFO) return FALSE;
+    text = plain_text(TOLABEL(&elem)->string, NULL, FALSE);
+    result = !strncmp(text, "spice@:.GLOBAL ", 15) ? TRUE : FALSE;
+    free(text);
+    return result;
+}
+
+/* Does the page have the same graphs as the file? */
+
+static Boolean same_graphs(xsfile *file, objectptr page)
+{
+    genericptr *gen;
+    objinstptr inst;
+    char handle[40], position[30], *flags, *result;
+    int i, number = 0;
+
+    for (i = 0; i < file->number; i++) {
+	flags = get_attrib(file->rec[i].attr, "flags");
+	if (file->rec[i].type == 'B' && flags != NULL &&
+			strstr(flags, "graph") != NULL) number++;
+    }
+    for (gen = page->plist; gen < page->plist + page->parts; gen++) {
+	if (!is_graph(*gen)) continue;
+	inst = TOOBJINST(gen);
+	if (inst->scale != 1.0 || inst->rotation != 0.0) return FALSE;
+	sprintf(handle, "H%08lX", (unsigned long)inst->thisobject);
+	sprintf(position, "%d %d", inst->position.x, inst->position.y);
+	result = call_tcl("xcircuit::graphs::unchanged", handle, position);
+	i = (result != NULL && !strcmp(result, "1")) ? 1 : 0;
+	if (result != NULL) free(result);
+	if (i == 0) return FALSE;
+	number--;
+    }
+    return (number == 0) ? TRUE : FALSE;
 }
 
 /* Does the schematic of this symbol still have the same contents? */
@@ -3955,8 +4262,8 @@ static Boolean same_schematic(xssymbol *sym, objectptr page)
 	return FALSE;
     original = (objectptr)malloc(sizeof(object));
     initmem(original);
-    if (draw_schematic(original, file, sym->schematic, sym))
-	result = same_object(original, page);
+    if (draw_schematic(original, file, sym->schematic, sym, sym))
+	result = same_object(original, page) && same_graphs(file, page);
     reset(original, DESTROY);
     free(original);
     free_file(file);
@@ -4960,6 +5267,7 @@ static void write_device(outfile *out, objectptr page, Boolean *used,
 	    if (!strcmp(key, "xschem_class")) key = KEY_CLASS;
 	    else if (!strcmp(key, "xschem_index")) key = KEY_INDEX;
 	    else if (!strncmp(key, "xschem_", 7)) continue;
+	    else if (!strcmp(key, "action") && original) continue;
 	    if ((ops->type == XC_INT || ops->type == XC_FLOAT) &&
 			!in_text(obj, ops->key)) continue;
 	    if (original) {
@@ -5130,6 +5438,73 @@ static int compare_code(const void *a, const void *b)
 
 /* Write everything on one page.  "sym" is the original symbol for the	*/
 /* schematic, or NULL.							*/
+
+/* Write a graph.  Returns FALSE if the object is not one, or if it can't be */
+/* one in xschem because it is rotated.					*/
+
+static Boolean write_graph(outfile *out, affine *m, objinstptr inst)
+{
+    objectptr obj = inst->thisobject;
+    genericptr *gen;
+    polyptr box = NULL;
+    affine place;
+    double x1, y1, x2, y2;
+    char handle[40], *result, *attr = NULL, *layers;
+    const char **part, **item;
+    Tcl_Size nparts, nitems, i;
+    Boolean okay = FALSE;
+
+    if (!is_graph((genericptr)inst) || inst->scale <= 0 ||
+		fabs(inst->rotation) > 0.5) return FALSE;
+    for (gen = obj->plist; gen < obj->plist + obj->parts; gen++)
+	if (IS_POLYGON(*gen) && TOPOLY(gen)->number == 5 &&
+		(TOPOLY(gen)->style & UNCLOSED) && (*gen)->passed == NULL)
+	    box = TOPOLY(gen);
+
+    sprintf(handle, "H%08lX", (unsigned long)obj);
+    result = call_tcl("xcircuit::graphs::export", handle, NULL);
+    if (result == NULL) return FALSE;
+    if (Tcl_SplitList(xcinterp, result, &nparts, &part) == TCL_OK) {
+	if (nparts == 3 && Tcl_SplitList(xcinterp, part[0], &nitems, &item)
+			== TCL_OK) {
+	    for (i = 0; i + 1 < nitems; i += 2)
+		add_attrib(&attr, (char *)item[i], (char *)item[i + 1]);
+	    Tcl_Free((char *)item);
+	    add_attrib(&attr, "node", (char *)part[1]);
+	    if (Tcl_SplitList(xcinterp, part[2], &nitems, &item) == TCL_OK) {
+		layers = (char *)malloc(4 * nitems + 1);
+		*layers = '\0';
+		for (i = 0; i < nitems; i++)
+		    sprintf(layers + strlen(layers), "%s%d", (i > 0) ? " " : "",
+				color_layer(atoi(item[i]), DRAW_LAYER));
+		add_attrib(&attr, "color", layers);
+		free(layers);
+		Tcl_Free((char *)item);
+	    }
+	    place = place_object(m, inst->position, inst->scale, inst->rotation);
+	    if (box != NULL) {
+		xs_point(&place, box->points[0].x, box->points[0].y, &x1, &y1);
+		xs_point(&place, box->points[2].x, box->points[2].y, &x2, &y2);
+	    }
+	    else {
+		xs_point(&place, obj->bbox.lowerleft.x, obj->bbox.lowerleft.y,
+			&x1, &y1);
+		xs_point(&place, obj->bbox.lowerleft.x + obj->bbox.width,
+			obj->bbox.lowerleft.y + obj->bbox.height, &x2, &y2);
+	    }
+	    fprintf(out->fp, "B 2 %.10g %.10g %.10g %.10g ",
+			floor(min(x1, x2) + 0.5), floor(min(y1, y2) + 0.5),
+			floor(max(x1, x2) + 0.5), floor(max(y1, y2) + 0.5));
+	    write_braces(out->fp, attr);
+	    fputc('\n', out->fp);
+	    free(attr);
+	    okay = TRUE;
+	}
+	Tcl_Free((char *)part);
+    }
+    free(result);
+    return okay;
+}
 
 static void write_page(outfile *out, objinstptr pageinst, affine *m, xssymbol *sym,
 	objectptr symobj)
@@ -5309,7 +5684,8 @@ static void write_page(outfile *out, objinstptr pageinst, affine *m, xssymbol *s
 	attr = NULL;
 	sprintf(number, "s%d", ++out->code);
 	add_attrib(&attr, "name", number);
-	add_attrib(&attr, "only_toplevel", "false");
+	add_attrib(&attr, "only_toplevel", (sym != NULL && sym->separate) ?
+			"true" : "false");
 	if (code[i].order == 0) add_attrib(&attr, "place", "header");
 	else if (code[i].order > 100000) add_attrib(&attr, "place", "end");
 	add_attrib(&attr, "value", code[i].text);
@@ -5323,6 +5699,8 @@ static void write_page(outfile *out, objinstptr pageinst, affine *m, xssymbol *s
 
     for (i = 0; i < page->parts; i++)
 	if (!used[i]) {
+	    if (IS_OBJINST(*(page->plist + i)) &&
+			write_graph(out, m, TOOBJINST(page->plist + i))) continue;
 	    write_element(out, *(page->plist + i), m, DEFAULTCOLOR, pageinst);
 	    if (IS_OBJINST(*(page->plist + i))) psubstitute(pageinst);
 	}
@@ -5399,6 +5777,8 @@ static void free_symbol(xssymbol *sym)
 {
     int i;
 
+    free_names(&sym->globalnet, &sym->nglobals);
+    if (sym->uses != NULL) free(sym->uses);
     free(sym->key);
     if (sym->ref != NULL) free(sym->ref);
     if (sym->filename != NULL) free(sym->filename);
@@ -5488,9 +5868,6 @@ Boolean exportxschem(char *filename)
 	free_symbol(sym);
     }
     symbols = saved;
-    while (num_globals > 0) free(all_globals[--num_globals]);
-    if (all_globals != NULL) free(all_globals);
-    all_globals = NULL;
     while (out.refs != NULL) {
 	ref = out.refs;
 	out.refs = ref->next;

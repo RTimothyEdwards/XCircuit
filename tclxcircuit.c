@@ -1034,6 +1034,7 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
    pointertype ehandle;
    Tcl_Obj *lobj;
    int extra = 0, goodobjs = 0;
+   pushlistptr oldstack, newstack;
 
    if (next != NULL) {
       extra = *next;
@@ -1059,6 +1060,17 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
          if (result != TCL_OK) return result;
 	 goodobjs = 0;
 
+	 /* The present selection may be inside of an instance.  This must	*/
+	 /* not have an influence on the handles, but is needed again if	*/
+	 /* they do not replace the selection.  (There is no window while	*/
+	 /* the startup script is running.)					*/
+
+	 oldstack = NULL;
+	 if (areawin != NULL) {
+	    oldstack = areawin->hierstack;
+	    areawin->hierstack = NULL;
+	 }
+
 	 /* Non-integer, non-list types: assume operation is to be applied */
 	 /* to currently selected elements, and return to caller.	   */
 
@@ -1066,10 +1078,12 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
 	    result = Tcl_GetHandleFromObj(interp, objv[1], (void *)&ehandle);
 	    if (result != TCL_OK) {
 	       Tcl_ResetResult(interp);
+	       if (areawin != NULL) areawin->hierstack = oldstack;
 	       return TCL_OK;
 	    }
 	 }
 	 if (numobjs == 0) {
+	    if (areawin != NULL) areawin->hierstack = oldstack;
 	    Tcl_SetResult(interp, "No elements.", NULL);
 	    return TCL_ERROR;
 	 }
@@ -1085,11 +1099,15 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
             result = Tcl_ListObjIndex(interp, objv[1], j, &lobj);
             if (result != TCL_OK) {
 	       free(newselect);
+	       free_stack(&areawin->hierstack);
+	       areawin->hierstack = oldstack;
 	       return result;
 	    }
 	    result = Tcl_GetHandleFromObj(interp, lobj, (void *)&ehandle);
             if (result != TCL_OK) {
 	       free(newselect);
+	       free_stack(&areawin->hierstack);
+	       areawin->hierstack = oldstack;
 	       return result;
 	    }
 	    if (areawin->hierstack != NULL)
@@ -1100,6 +1118,7 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
 
             if (i == -1) {
 	       free_stack(&areawin->hierstack);
+	       areawin->hierstack = oldstack;
 	       Tcl_SetResult(interp, "No such element exists.", NULL);
 	       free(newselect);
 	       return TCL_ERROR;
@@ -1112,6 +1131,8 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
 	 }
 	 if (goodobjs == 0) {
 	    Tcl_SetResult(interp, "No element matches required type.", NULL);
+	    free_stack(&areawin->hierstack);
+	    areawin->hierstack = oldstack;
 	    unselect_all();
 	    free(newselect);
 	    return TCL_ERROR;
@@ -1128,11 +1149,18 @@ int ParseElementArguments(Tcl_Interp *interp, int objc,
 	    aselect.selects = goodobjs;
 	    bselect.selectlist = areawin->selectlist;
 	    bselect.selects = areawin->selects;
-	    if (compareselection(&aselect, &bselect)) {
+	    newstack = areawin->hierstack;
+	    areawin->hierstack = oldstack;
+	    if (((newstack == NULL) ? NULL : newstack->thisinst) ==
+			((oldstack == NULL) ? NULL : oldstack->thisinst) &&
+			compareselection(&aselect, &bselect)) {
 	       free(newselect);
+	       free_stack(&newstack);
 	    }
 	    else {
 	       unselect_all();
+	       free_stack(&areawin->hierstack);
+	       areawin->hierstack = newstack;
 	       areawin->selects = goodobjs;
 	       areawin->selectlist = newselect;
 	    }
@@ -1449,6 +1477,8 @@ int xctcl_symschem(ClientData clientData, Tcl_Interp *interp,
 /* (plus other netlist functions)					*/
 /*----------------------------------------------------------------------*/
 
+int GetColorFromObj(Tcl_Interp *, Tcl_Obj *, int *, Boolean);
+
 int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	int objc, Tcl_Obj *const objv[])
 {
@@ -1458,17 +1488,18 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
    char *option, *extension, *mode = NULL;
    pushlistptr stack;
    objectptr master, slave;
-   objinstptr schemtopinst;
+   objinstptr schemtopinst, netinst;
 
    static char *subCmds[] = {
       "write", "highlight", "unhighlight", "goto", "get", "select", "parse",
       "position", "make", "connect", "unconnect", "autonumber", "ratsnest",
-      "update", "next", "previous", NULL
+      "update", "next", "previous", "valid", "glow", NULL
    };
    enum SubIdx {
       WriteIdx, HighLightIdx, UnHighLightIdx, GoToIdx, GetIdx, SelectIdx,
 	ParseIdx, PositionIdx, MakeIdx, ConnectIdx, UnConnectIdx,
-	AutoNumberIdx, RatsNestIdx, UpdateIdx, NextIdx, PreviousIdx
+	AutoNumberIdx, RatsNestIdx, UpdateIdx, NextIdx, PreviousIdx,
+	ValidIdx, GlowIdx
    };
 
    if (objc == 1) {
@@ -1481,14 +1512,24 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
    }
 
    /* Look for the "-quiet" option (more options processed by "netlist get") */
+   /* With "-top", the commands "make", "valid" and "glow" are for the page	*/
+   /* from which we have descended to the current object.			*/
 
    j = 1;
    quiet = FALSE;
+   netinst = areawin->topinstance;
    while (option = Tcl_GetString(objv[objc - (j++)]), option[0] == '-') {
       if (!strncmp(option + 1, "quiet", 5))
 	 quiet = TRUE;
+      else if ((idx == MakeIdx || idx == ValidIdx || idx == GlowIdx) &&
+		!strcmp(option + 1, "top")) {
+	 for (stack = areawin->stack; stack != NULL; stack = stack->next)
+	    netinst = stack->thisinst;
+	 if (idx == GlowIdx) {objc--; break;}
+      }
       else if ((idx == GetIdx) && (!strncmp(option + 1, "spice", 5) ||
-		!strncmp(option + 1, "path", 4)))
+		!strncmp(option + 1, "path", 4) ||
+		!strncmp(option + 1, "handles", 7)))
 	 no_update = TRUE;
    }
 
@@ -1505,6 +1546,8 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	 if ((topobject->labels != NULL) || (topobject->polygons != NULL))
 	    valid = True;
 	 break;
+      case ValidIdx: case GlowIdx:
+	 /* These must not change the netlist */
       case NextIdx: case PreviousIdx:
 	 /* These update the netlist only if needed */
 	 valid = True;
@@ -1517,8 +1560,13 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 
 	 if (no_update) {
 	    schemtopinst = areawin->topinstance;
-	    for (stack = areawin->stack; stack != NULL; stack = stack->next)
+	    for (stack = areawin->stack; stack != NULL; stack = stack->next) {
+	       /* A circuit of its own (see find_levels()) */
+	       if ((stack->thisinst->style & INST_NONETLIST) &&
+			schemtopinst->thisobject ==
+			stack->thisinst->thisobject->symschem) break;
 	       schemtopinst = stack->thisinst;
+	    }
 	    if ((schemtopinst->thisobject->schemtype != PRIMARY &&
 			schemtopinst->thisobject->schemtype != SECONDARY) ||
 			checkvalid(schemtopinst->thisobject) == -1)
@@ -1535,7 +1583,9 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
       if (is_library(topobject) >= 0 || (eventmode == CATALOG_MODE))
 	 return TCL_ERROR;
 
-      if ((topobject->schemtype) != PRIMARY && (areawin->stack != NULL))
+      if (netinst != areawin->topinstance)
+	 tinst = netinst;
+      else if ((topobject->schemtype) != PRIMARY && (areawin->stack != NULL))
          tinst = areawin->stack->thisinst;
       else
          tinst = areawin->topinstance;
@@ -1653,7 +1703,7 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 
       case GetIdx: {	/* return hierarchical name of selected network */
 	 int stype, netid, lbus;
-	 Boolean uplevel, hier, canon, spice, getpath;
+	 Boolean uplevel, hier, canon, spice, getpath, gethandles;
 	 char *prefix = NULL;
 	 Matrix locctm;
 	 short *newselect;
@@ -1674,6 +1724,7 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	 quiet = FALSE;
 	 spice = FALSE;
 	 getpath = FALSE;
+	 gethandles = FALSE;
 	 while (option[0] == '-') {
 	    if (!strncmp(option + 1, "up", 2)) {
 	       uplevel = TRUE;
@@ -1693,11 +1744,20 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	    else if (!strncmp(option + 1, "path", 4)) {
 	       getpath = TRUE;
 	    }
+	    else if (!strncmp(option + 1, "handles", 7)) {
+	       gethandles = TRUE;
+	    }
 	    else if (sscanf(option, "%hd", &refpoint.x) == 1) {
 	       break;	/* This is probably a negative point position! */
 	    }
 	    objc--;
 	    option = Tcl_GetString(objv[objc - 1]);
+	 }
+
+	 if (gethandles) {
+	    tlist = level_handles(uplevel);
+	    if (tlist != NULL) Tcl_SetObjResult(interp, tlist);
+	    return TCL_OK;
 	 }
 
 	 if (getpath) {
@@ -1755,7 +1815,7 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
          if ((objc != 2) && (objc != 3)) {
 	    Tcl_WrongNumArgs(interp, 1, objv,
 			"get [selected|here|<name>] [-up][-hier][-canon][-spice]"
-			"[-path][-quiet]");
+			"[-path][-handles][-quiet]");
 	    return TCL_ERROR;
 	 }
 	 if ((objc == 3) && !strcmp(Tcl_GetString(objv[2]), "here")) {
@@ -2106,6 +2166,49 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
 	 destroynets(master);
 	 break;
 
+      case ValidIdx:		/* was nothing changed since the last update? */
+	 Tcl_SetObjResult(interp,
+		Tcl_NewBooleanObj(checkvalid(netinst->thisobject) != -1));
+	 break;
+
+      case GlowIdx: {		/* show wires in other colors */
+	 int number, i, *netids, *colors;
+
+	 if (objc != 2 && objc != 3) {
+	    Tcl_WrongNumArgs(interp, 2, objv, "[{netid color ...}]");
+	    return TCL_ERROR;
+	 }
+	 number = 0;
+	 if (objc == 3) {
+	    result = Tcl_ListObjLength(interp, objv[2], &number);
+	    if (result != TCL_OK) return result;
+	 }
+	 if (number % 2 != 0) {
+	    Tcl_SetResult(interp, "Each net must have a color", NULL);
+	    return TCL_ERROR;
+	 }
+	 number /= 2;
+	 netids = (int *)malloc((number + 1) * sizeof(int));
+	 colors = (int *)malloc((number + 1) * sizeof(int));
+	 for (i = 0; i < number; i++) {
+	    Tcl_Obj *lobj;
+
+	    Tcl_ListObjIndex(interp, objv[2], 2 * i, &lobj);
+	    result = Tcl_GetIntFromObj(interp, lobj, netids + i);
+	    if (result != TCL_OK) break;
+	    Tcl_ListObjIndex(interp, objv[2], 2 * i + 1, &lobj);
+	    result = GetColorFromObj(interp, lobj, colors + i, TRUE);
+	    if (result != TCL_OK) break;
+	 }
+	 if (i == number) {
+	    setglow(netinst->thisobject, number, netids, colors);
+	    drawarea(NULL, NULL, NULL);
+	 }
+	 free(netids);
+	 free(colors);
+	 if (i < number) return TCL_ERROR;
+	 } break;
+
       case UnHighLightIdx:	/* remove network connectivity highlight */
          if (objc == 2) {
 	    highlightnetlist(topobject, areawin->topinstance, 0);
@@ -2250,9 +2353,9 @@ int xctcl_netlist(ClientData clientData, Tcl_Interp *interp,
       case MakeIdx:		/* generate Tcl-list netlist */
 	 rdict = Tcl_NewListObj(0, NULL);
 	 Tcl_ListObjAppendElement(interp, rdict, Tcl_NewStringObj("globals", 7));
-	 Tcl_ListObjAppendElement(interp, rdict, tclglobals(areawin->topinstance));
+	 Tcl_ListObjAppendElement(interp, rdict, tclglobals(netinst));
 	 Tcl_ListObjAppendElement(interp, rdict, Tcl_NewStringObj("circuit", 7));
-	 Tcl_ListObjAppendElement(interp, rdict, tcltoplevel(areawin->topinstance));
+	 Tcl_ListObjAppendElement(interp, rdict, tcltoplevel(netinst));
 
 	 Tcl_SetObjResult(interp, rdict);
 	 break;
@@ -2762,7 +2865,10 @@ int xctcl_move(ClientData clientData, Tcl_Interp *interp,
          position.x -= areawin->save.x;
          position.y -= areawin->save.y;
       }
+      select_invalidate_netlist();
       placeselects(position.x, position.y, NULL);
+      calcbbox(areawin->topinstance);
+      incr_changes(topobject);
    }
    else {
       Tcl_WrongNumArgs(interp, 1, objv, "[relative] {x y}");
@@ -2821,7 +2927,10 @@ int xctcl_copy(ClientData clientData, Tcl_Interp *interp,
       listPtr = SelectToTclList(interp, areawin->selectlist, areawin->selects);
       Tcl_SetObjResult(interp, listPtr);
 
+      select_invalidate_netlist();
       placeselects(position.x, position.y, NULL);
+      calcbbox(areawin->topinstance);
+      incr_changes(topobject);
    }
    else {
       Tcl_WrongNumArgs(interp, 1, objv, "[relative] {x y}");
@@ -2988,7 +3097,7 @@ Tcl_Obj *GetParameterValue(objectptr refobj, oparamptr ops, Boolean verbatim,
 
    switch (ops->type) {
       case XC_STRING:
-	 robj = TclGetStringParts(ops->parameter.string);
+	 robj = TclGetStringParts(unlinkparam(ops->parameter.string));
 	 break;
       case XC_EXPR:
 	 if (verbatim)
@@ -3042,7 +3151,7 @@ int SetParameterValue(Tcl_Interp *interp, oparamptr ops, Tcl_Obj *objv)
       case XC_STRING:
 	 result = GetXCStringFromList(interp, objv, &strptr);
 	 if (result != TCL_OK) return result;
-	 freelabel(ops->parameter.string);
+	 freelabel(unlinkparam(ops->parameter.string));
 	 /* Must add a "param end" */
          newpart = makesegment(&strptr, NULL);
          newpart->nextpart = NULL;
@@ -3170,6 +3279,8 @@ int xctcl_param(ClientData clientData, Tcl_Interp *interp,
       else if (!strncmp(dash_opt + 1, "ind", 3)) {
 	 indirection = TRUE;
       }
+      else if (objc == nidx + 3)
+	 break;			/* This is a value, such as "-1" */
 
       objc--;
       if (objc == 0) {
@@ -3503,6 +3614,10 @@ next_param:
 		  if (SELECTTYPE(areawin->selectlist + j) == OBJINST)
 		     break;
 	    }
+
+	    /* Info labels may use the parameter */
+	    invalidate_netlist(topobject);
+	    incr_changes(topobject);
 
 	    /* Redraw everything (this could be finessed. . .) */
 	    areawin->redraw_needed = True;
@@ -5093,6 +5208,7 @@ int xctcl_polygon(ClientData clientData, Tcl_Interp *interp,
 	    }
 	    newpoly = new_polygon(NULL, &points, npoints);
 	    if (!is_box) newpoly->style |= UNCLOSED;
+	    if (!nonnetwork(newpoly)) invalidate_netlist(topobject);
 	    singlebbox((genericptr *)&newpoly);
 
 	    objPtr = Tcl_NewHandleObj(newpoly);
@@ -7282,9 +7398,11 @@ int xctcl_promptquit(ClientData clientData, Tcl_Interp *interp,
 int xctcl_refresh(ClientData clientData, Tcl_Interp *interp,
 	int objc, Tcl_Obj *const objv[])
 {
-   /* refresh */
-   if (objc != 1) {
-      Tcl_WrongNumArgs(interp, 1, objv, "(no arguments)");
+   /* refresh [all]:  "all" is all windows that show the same drawing */
+   if (objc == 2 && !strcmp(Tcl_GetString(objv[1]), "all"))
+      redraw_other_windows(topobject);
+   else if (objc != 1) {
+      Tcl_WrongNumArgs(interp, 1, objv, "[all]");
       return TCL_ERROR;
    }
    areawin->redraw_needed = True;
@@ -7455,6 +7573,21 @@ Boolean loadspicefile(char *filename)
    Wprintf("Cannot read SPICE file %s:  ASG is not compiled in.", filename);
    return FALSE;
 #endif
+}
+
+/*----------------------------------------------------------------------*/
+/* Are these the names of the same document?  A page which has not been	*/
+/* saved may have a name without the extension ".ps".			*/
+/*----------------------------------------------------------------------*/
+
+static Boolean same_document(char *name1, char *name2)
+{
+   size_t len1 = strlen(name1), len2 = strlen(name2);
+
+   if (len1 > 3 && !strcmp(name1 + len1 - 3, ".ps")) len1 -= 3;
+   if (len2 > 3 && !strcmp(name2 + len2 - 3, ".ps")) len2 -= 3;
+   return (len1 > 0 && len1 == len2 && !strncmp(name1, name2, len1)) ?
+		TRUE : FALSE;
 }
 
 /*----------------------------------------------------------------------*/
@@ -7851,7 +7984,7 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 			   /* priority over any default value in the object!	*/
 		           ops = find_param(tinst, key);
 		           if ((ops != NULL) && (ops->type == XC_STRING)) {
- 			      filename = textprint(ops->parameter.string, tinst);
+ 			      filename = textprint(unlinkparam(ops->parameter.string), tinst);
 			      if (strlen(filename) > 0) {
 				 if ((result = loadlinkfile(tinst, filename, target,
 						(linktype == LinkLoadIdx))) > 0) {
@@ -8228,6 +8361,7 @@ int xctcl_page(ClientData clientData, Tcl_Interp *interp,
 	       lpage = xobjs.pagelist[cpage];
 	       if ((lpage->pageinst != NULL) && (cpage != pageno)) {
 	          if (lpage->filename && (!filecmp(lpage->filename,
+				curpage->filename) || same_document(lpage->filename,
 				curpage->filename))) {
 	             free(curpage->filename);
 	             curpage->filename = strdup(lpage->filename);
@@ -9339,7 +9473,7 @@ Tcl_Obj *evaluate_raw(objectptr thisobj, oparamptr ops, objinstptr pinst,
 		  snprintf(promoted, 12, "%g", ips->parameter.fvalue);
 		  break;
 	       case XC_STRING:
-		  promoted = textprint(ips->parameter.string, pinst);
+		  promoted = textprint(unlinkparam(ips->parameter.string), pinst);
 		  break;
 	       case XC_EXPR:
 		  /* We really ought to prevent infinite loops here. . .*/
@@ -9364,6 +9498,8 @@ Tcl_Obj *evaluate_raw(objectptr thisobj, oparamptr ops, objinstptr pinst,
 	    pnext = pkey;
 	 }
       }
+      else
+	 pnext = pptr;		/* "@" without a name */
    }
 
    /* Evaluate the expression in TCL */
@@ -9401,7 +9537,7 @@ char *evaluate_expr(objectptr thisobj, oparamptr ops, objinstptr pinst)
    if ((status == TCL_ERROR) && (ips != NULL)) {
       switch(ips->type) {
 	 case XC_STRING:
-            rexpr = textprint(ips->parameter.string, pinst);
+            rexpr = textprint(unlinkparam(ips->parameter.string), pinst);
 	    break;
 	 case XC_FLOAT:
 	    fp = ips->parameter.fvalue;

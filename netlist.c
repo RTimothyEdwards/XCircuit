@@ -311,13 +311,13 @@ Boolean getnexthier(pushlistptr stack, char **hierstr, objinstptr callinst,
 	 devlen = (canonical || calls->devname == NULL) ?
 		strlen(callinst->thisobject->name) : strlen(calls->devname);
 	 devstr = d36a(calls->devindex);
-	 devlen += strlen(devstr) + 1;
+	 devlen += strlen(devstr) + 4;		/* "/", "(", ")", and the end */
 	 if (*hierstr == NULL) {
 	    *hierstr = malloc(devlen);
 	    hierlen = 0;
 	 }
 	 else {
-	    hierlen = strlen(*hierstr) + 2;
+	    hierlen = strlen(*hierstr);
 	    *hierstr = realloc(*hierstr, hierlen + devlen);
 	 }
 	 if (canonical)
@@ -391,6 +391,17 @@ static int find_levels(Boolean up, objectptr **schem, CalllistPtr **calls)
     if (areawin->hierstack == NULL) insts[number++] = areawin->topinstance;
     if (up) number--;
 
+    /* The schematic of a symbol which is not in the netlist is a circuit	*/
+    /* of its own.							*/
+
+    for (j = number - 1; j > 0; j--)
+	if ((insts[j - 1]->style & INST_NONETLIST) && insts[j]->thisobject ==
+			insts[j - 1]->thisobject->symschem) {
+	    number -= j;
+	    memmove(insts, insts + j, number * sizeof(objinstptr));
+	    break;
+	}
+
     *schem = (objectptr *)malloc((number + 1) * sizeof(objectptr));
     *calls = (CalllistPtr *)malloc((number + 1) * sizeof(CalllistPtr));
 
@@ -422,6 +433,34 @@ static int find_levels(Boolean up, objectptr **schem, CalllistPtr **calls)
     return level;
 }
 
+#ifdef TCL_WRAPPER
+
+/*----------------------------------------------------------------------*/
+/* Get the handles of the instances from the top of the circuit down to	*/
+/* the current drawing.  For an expression parameter which is evaluated	*/
+/* while drawing a symbol, the last one is the instance of the symbol.	*/
+/* Returns NULL if the drawing is not part of a circuit.		*/
+/*----------------------------------------------------------------------*/
+
+Tcl_Obj *level_handles(Boolean up)
+{
+    objectptr *schem;
+    CalllistPtr *calls;
+    Tcl_Obj *result;
+    int i, levels = find_levels(up, &schem, &calls);
+
+    if (levels < 0) return NULL;
+    result = Tcl_NewListObj(0, NULL);
+    for (i = 0; i < levels; i++)
+	Tcl_ListObjAppendElement(xcinterp, result,
+			Tcl_NewHandleObj(calls[i]->callinst));
+    free(schem);
+    free(calls);
+    return result;
+}
+
+#endif /* TCL_WRAPPER */
+
 /*----------------------------------------------------------------------*/
 /* Get the name of a device as it is in a SPICE netlist.  Returns an	*/
 /* allocated string.							*/
@@ -445,7 +484,7 @@ static char *spice_device_name(objectptr cschem, CalllistPtr clist)
     if (clist->arrayindex != NULL)
 	index = strdup(clist->arrayindex);
     else if (ops != NULL && ops->type == XC_STRING)
-	index = textprint(ops->parameter.string, clist->callinst);
+	index = textprint(unlinkparam(ops->parameter.string), clist->callinst);
     else
 	index = strdup(d36a(devindex(cschem, clist)));
 
@@ -1279,7 +1318,7 @@ static oparamptr find_index_param(objectptr thisobj)
     oparamptr ops;
 
     for (ops = thisobj->params; ops != NULL; ops = ops->next)
-	if (ops->type == XC_STRING && !textcomp(ops->parameter.string, "?", NULL))
+	if (ops->type == XC_STRING && !textcomp(unlinkparam(ops->parameter.string), "?", NULL))
 	    return ops;
     return NULL;
 }
@@ -1303,7 +1342,7 @@ static char **array_indices(objinstptr thisinst, int *number)
     ops = match_instance_param(thisinst, ops->key);
     if (ops == NULL || ops->type != XC_STRING) return NULL;
 
-    text = textprint(ops->parameter.string, thisinst);
+    text = textprint(unlinkparam(ops->parameter.string), thisinst);
     if (strpbrk(text, "[,*:.") != NULL || strchr(text, areawin->buschar) != NULL) {
 
 	/* For devices "M[1:0]", the text is only "[1:0]".  Put something */
@@ -1511,6 +1550,15 @@ static objectptr ignored_subcircuit(objectptr pschem, genericptr *pgen)
     if (!(thisinst->style & INST_NONETLIST)) return NULL;
     subschem = thisinst->thisobject->symschem;
     if (subschem == NULL || subschem == pschem) return NULL;
+
+    /* A symbol without pins may only be there to open the schematic, which	*/
+    /* is then a circuit of its own.						*/
+
+    for (pgen = thisinst->thisobject->plist; pgen < thisinst->thisobject->plist +
+		thisinst->thisobject->parts; pgen++)
+	if (IS_LABEL(*pgen) && TOLABEL(pgen)->pin == LOCAL) break;
+    if (pgen == thisinst->thisobject->plist + thisinst->thisobject->parts)
+	return NULL;
     return (is_page(subschem) >= 0) ? subschem : NULL;
 }
 
@@ -2278,6 +2326,70 @@ void highlightnetlist(objectptr nettop, objinstptr cinst, u_char mode)
       freegenlist(netlist);
       cinst->thisobject->highlight.netlist = NULL;
       cinst->thisobject->highlight.thisinst = NULL;
+   }
+}
+
+/*----------------------------------------------------------------------*/
+/* Draw the wires of some nets in other colors, for example to show the	*/
+/* values from a simulation while it is running.  This does not change	*/
+/* the drawing.								*/
+/*----------------------------------------------------------------------*/
+
+static objectptr glowobject = NULL;	/* The schematic with these nets */
+static int *glowcolors = NULL;		/* Color of each net, or -1 */
+static int glowfirst = 0;		/* Net ID of the first one */
+static int glownets = 0;
+
+/*----------------------------------------------------------------------*/
+/* Set the colors of a number of nets.  All others get their own colors	*/
+/* back.  If number is 0, then there are none.				*/
+/*----------------------------------------------------------------------*/
+
+void setglow(objectptr cschem, int number, int *netids, int *colors)
+{
+   int i, last;
+
+   if (glowcolors != NULL) free(glowcolors);
+   glowcolors = NULL;
+   glowobject = NULL;
+   if (number == 0) return;
+
+   glowfirst = last = netids[0];
+   for (i = 1; i < number; i++) {
+      if (netids[i] < glowfirst) glowfirst = netids[i];
+      if (netids[i] > last) last = netids[i];
+   }
+   glownets = last - glowfirst + 1;
+   glowcolors = (int *)malloc(glownets * sizeof(int));
+   for (i = 0; i < glownets; i++)
+      glowcolors[i] = -1;
+   for (i = 0; i < number; i++)
+      glowcolors[netids[i] - glowfirst] = colors[i];
+   glowobject = cschem;
+}
+
+/*----------------------------------------------------------------------*/
+/* Draw the wires for which there is a color.  The netlist of the	*/
+/* schematic must be valid.						*/
+/*----------------------------------------------------------------------*/
+
+void drawglow(objectptr cschem)
+{
+   PolylistPtr plist;
+   objectptr pschem;
+   int netid, color;
+
+   if (glowobject != cschem || glowcolors == NULL) return;
+   pschem = (cschem->schemtype == SECONDARY) ? cschem->symschem : cschem;
+
+   for (plist = pschem->polygons; plist != NULL; plist = plist->next) {
+      if (plist->cschem != cschem || plist->subnets != 0) continue;
+      netid = plist->net.id - glowfirst;
+      if (netid < 0 || netid >= glownets) continue;
+      color = glowcolors[netid];
+      if (color < 0) continue;
+      XTopSetForeground(color);
+      UDrawPolygon(plist->poly, xobjs.pagelist[areawin->page]->wirewidth);
    }
 }
 
@@ -4553,7 +4665,7 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 
 		     /* Do variable and tilde expansion on the filename */
 		     xc_tilde_expand(_STR, STRSIZE - 1);
-		     xc_variable_expand(_STR, STRSIZE - 1);
+		     while (xc_variable_expand(_STR, STRSIZE - 1));
 
 		     /* Check if this file has been included already */
 		     if (include_once) {
@@ -4693,10 +4805,10 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 		     if (ops == NULL) {
 		        for (ops = cschem->params; ops != NULL; ops = ops->next) {
 		           if (ops->type == XC_STRING) {
-			      if (!textcomp(ops->parameter.string, _STR, NULL)) {
+			      if (!textcomp(unlinkparam(ops->parameter.string), _STR, NULL)) {
 			         /* substitute the parameter or default */
 			         instops = find_param(cinst, ops->key);
-			         optr = instops->parameter.string;
+			         optr = unlinkparam(instops->parameter.string);
 			         if (stringlength(optr, True, cinst) > 0) {
 				    snew = textprint(optr, cinst);
 			            sout = (char *)realloc(sout, strlen(sout)
@@ -4756,7 +4868,7 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 		  if (autonumber) {
 		     copyparams(cinst, cinst);
 		     ops = match_instance_param(cinst, key);
-		     optr = ops->parameter.string;
+		     optr = unlinkparam(ops->parameter.string);
 		     if (!textncomp(optr, "?", cinst)) {
 		        optr->data.string = (char *)realloc(optr->data.string,
 				strlen(sout + k) + 1);
@@ -4774,7 +4886,7 @@ char *parseinfo(objectptr cfrom, objectptr cthis, CalllistPtr clist,
 		     ops = match_param(cschem, key);
 		     if (ops->type == XC_STRING) {
 			CalllistPtr plist;
-			if (!textcomp(ops->parameter.string, "?", NULL)) {
+			if (!textcomp(unlinkparam(ops->parameter.string), "?", NULL)) {
 			   if (is_flat) {
 			      /* Ignore the value and generate one instead */
 			      newindex = devflatindex(clist->devname);
@@ -5221,7 +5333,7 @@ void resolve_devnames(objectptr cschem)
 
          ops = find_param(calls->callinst, "class");
          if (ops && (ops->type == XC_STRING)) 
-	    calls->devname = textprint(ops->parameter.string, NULL);
+	    calls->devname = textprint(unlinkparam(ops->parameter.string), NULL);
 	 else {
 	    /* The slow way---parse info labels for any device information */
             if ((stmp = parseinfo(cschem, calls->callinst->thisobject, calls,
@@ -5262,13 +5374,13 @@ void resolve_devindex(objectptr cschem, Boolean autonumber)
 	    break;
 
       if (ops && (ops->type == XC_STRING)) {
- 	 if (!textcomp(ops->parameter.string, "?", NULL)) {
+ 	 if (!textcomp(unlinkparam(ops->parameter.string), "?", NULL)) {
 	    cinst = calls->callinst;
 	    ips = match_instance_param(cinst, idxtype[j]);
 	    if ((autonumber == TRUE) && (ips == NULL)) {
 	       copyparams(cinst, cinst);
 	       ops = match_instance_param(cinst, idxtype[j]);
-	       optr = ops->parameter.string;
+	       optr = unlinkparam(ops->parameter.string);
 	       newindex = devindex(cschem, calls);
 	       stmp = d36a(newindex);
 	       optr->data.string = (char *)realloc(optr->data.string, strlen(stmp) + 1);
@@ -5276,7 +5388,7 @@ void resolve_devindex(objectptr cschem, Boolean autonumber)
 	    }
 	    else if (calls->devindex < 0) {
 	       if (ips != NULL) {
-	          optr = ips->parameter.string;
+	          optr = unlinkparam(ips->parameter.string);
 		  if (optr->type != TEXT_STRING) {
 		     /* Not a simple string.  Dump the text. */
 		     char *snew = NULL;
@@ -5293,7 +5405,7 @@ void resolve_devindex(objectptr cschem, Boolean autonumber)
 		     /* doesn't happen.  If it does, quietly remove the	*/
 		     /* unneeded instance value.			*/
 
-		     if (!stringcomp(ops->parameter.string, ips->parameter.string))
+		     if (!stringcomp(unlinkparam(ops->parameter.string), unlinkparam(ips->parameter.string)))
 			resolveparams(cinst);
 	          }
 	          else
@@ -5365,7 +5477,7 @@ void unnumber(objectptr cschem) {
          if ((ops = match_param(calls->callobj, idxtype[j])) != NULL) break;
 
       if (ops && (ops->type == XC_STRING)) {
- 	 if (!textcomp(ops->parameter.string, "?", NULL)) {
+ 	 if (!textcomp(unlinkparam(ops->parameter.string), "?", NULL)) {
 	    ips = match_instance_param(calls->callinst, idxtype[j]);
 	    if (ips != NULL)
 	       free_instance_param(calls->callinst, ips);
@@ -5732,7 +5844,7 @@ void tclhierarchy(objectptr cschem, objinstptr cinst, CalllistPtr cfrom, Tcl_Obj
 			Tcl_NewDoubleObj((double)paramlist->parameter.fvalue));
 	       break;
 	    case XC_STRING:
-	       tcllabel = TclGetStringParts(paramlist->parameter.string);
+	       tcllabel = TclGetStringParts(unlinkparam(paramlist->parameter.string));
 	       /* Should get rid of last entry, "End Parameter"; not needed */
 	       Tcl_ListObjAppendElement(xcinterp, tclparams, tcllabel);
 	       break;
@@ -5760,7 +5872,14 @@ void tclhierarchy(objectptr cschem, objinstptr cinst, CalllistPtr cfrom, Tcl_Obj
 	 Tcl_ListObjAppendElement(xcinterp, tclnewcall,
 		Tcl_NewStringObj(calls->callobj->name,
 		strlen(calls->callobj->name)));
-	 
+
+	 /* The handle of the instance identifies the call after the	*/
+	 /* netlist has been generated again.				*/
+
+	 Tcl_ListObjAppendElement(xcinterp, tclnewcall,
+		Tcl_NewStringObj("handle", 6));
+	 Tcl_ListObjAppendElement(xcinterp, tclnewcall,
+		Tcl_NewHandleObj(calls->callinst));
 
          /* Log any local parameter instances */
          if (calls->callinst->params != NULL) {
@@ -5789,7 +5908,7 @@ void tclhierarchy(objectptr cschem, objinstptr cinst, CalllistPtr cfrom, Tcl_Obj
 			}
 		     }
 	             Tcl_ListObjAppendElement(xcinterp, tclparams,
-				TclGetStringParts(paramlist->parameter.string));
+				TclGetStringParts(unlinkparam(paramlist->parameter.string)));
 		     break;
 		  case XC_EXPR:
 		     Tcl_ListObjAppendElement(xcinterp, tclparams,
@@ -5830,6 +5949,30 @@ void tclhierarchy(objectptr cschem, objinstptr cinst, CalllistPtr cfrom, Tcl_Obj
             }
 	    Tcl_ListObjAppendElement(xcinterp, tclnewcall,
 			Tcl_NewStringObj("ports", 5));
+	    Tcl_ListObjAppendElement(xcinterp, tclnewcall, tclports);
+
+	    /* Positions of the pins, which show if a pin touches another. */
+	    /* Key:value pair (port number: {x y})			    */
+
+            tclports = Tcl_NewListObj(0, NULL);
+	    for (ports = calls->callobj->ports; ports != NULL;
+			ports = ports->next) {
+	       XPoint pinpos;
+	       Tcl_Obj *tclpos;
+
+	       if (!PortToPosition(calls->callinst, ports->portid, &pinpos))
+		  continue;
+	       tclpos = Tcl_NewListObj(0, NULL);
+	       Tcl_ListObjAppendElement(xcinterp, tclpos,
+			Tcl_NewIntObj((int)pinpos.x));
+	       Tcl_ListObjAppendElement(xcinterp, tclpos,
+			Tcl_NewIntObj((int)pinpos.y));
+	       Tcl_ListObjAppendElement(xcinterp, tclports,
+			Tcl_NewIntObj(ports->portid));
+	       Tcl_ListObjAppendElement(xcinterp, tclports, tclpos);
+	    }
+	    Tcl_ListObjAppendElement(xcinterp, tclnewcall,
+			Tcl_NewStringObj("positions", 9));
 	    Tcl_ListObjAppendElement(xcinterp, tclnewcall, tclports);
          }
 	 Tcl_ListObjAppendElement(xcinterp, tclcalls, tclnewcall);
@@ -5999,7 +6142,7 @@ void pyhierarchy(objectptr cschem, CalllistPtr cfrom, PyObject *cktlist)
 	    PyList_Append(pyparams,
 			PyFloat_FromDouble((double)paramlist->parameter.fvalue));
 	 else if (paramlist->type == XC_STRING) {
-	    pylabel = PyGetStringParts(paramlist->parameter.string);
+	    pylabel = PyGetStringParts(unlinkparam(paramlist->parameter.string));
 	    /* Should get rid of last entry, "End Parameter"; not needed */
 	    PyList_Append(pyparams, pylabel);
 	 }
@@ -6034,7 +6177,7 @@ void pyhierarchy(objectptr cschem, CalllistPtr cfrom, PyObject *cktlist)
 			PyFloat_FromDouble((double)paramlist->parameter.fvalue));
 	       else if (paramlist->type == XC_STRING)
 	          PyList_Append(pyparams,
-			PyGetStringParts(paramlist->parameter.string));
+			PyGetStringParts(unlinkparam(paramlist->parameter.string)));
 	    }
 	    PyDict_SetItem(pynewcall, PyString_FromString("parameters"),
 			pyparams);
@@ -6146,10 +6289,13 @@ int updatenets(objinstptr uinst, Boolean quiet) {
       if (areawin->selects > 0)
          ssave = remember_selection(areawin->topinstance, areawin->selectlist,
 		areawin->selects);
+      save_window_selects();
       destroynets(thisobject);
       createnets(thisinst, quiet);
+      restore_window_selects();
       if (areawin->selects > 0) {
-         areawin->selectlist = regen_selection(areawin->topinstance, ssave);
+         areawin->selectlist = regen_selection(areawin->topinstance, ssave,
+			&areawin->selects);
          free_selection(ssave);
       }
    }

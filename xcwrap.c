@@ -67,6 +67,8 @@ extern int xctcl_here();
 extern int xctcl_start();
 extern int xctcl_netlist();
 extern int xctcl_symschem();
+extern int xctcl_scope();
+extern int xctcl_rawfile();
 extern int xctcl_tag();
 
 typedef struct {
@@ -124,6 +126,8 @@ static cmdstruct xc_commands[] =
    {"netlist", (void *)xctcl_netlist},
    {"symbol", (void *)xctcl_symschem},
    {"schematic", (void *)xctcl_symschem},
+   {"scope", (void *)xctcl_scope},
+   {"rawfile", (void *)xctcl_rawfile},
    {"spice", (void *)xctcl_spice},
    {"svg", (void *)xctcl_svg},
    {"", NULL}  /* sentinel */
@@ -213,6 +217,11 @@ Xcircuit_Init(Tcl_Interp *interp)
 
    sprintf(version_string, "%s", PROG_VERSION);
    Tcl_SetVar(interp, "XCIRCUIT_VERSION", version_string, TCL_GLOBAL_ONLY);
+
+   /* The command which runs ngspice, that was set by "configure" */
+#ifdef SPICE_EXEC
+   Tcl_SetVar(interp, "XCIRCUIT_SPICE", SPICE_EXEC, TCL_GLOBAL_ONLY);
+#endif
 
 #ifdef ASG
    /* Set a variable in Tcl indicating that the ASG module is compiled in */

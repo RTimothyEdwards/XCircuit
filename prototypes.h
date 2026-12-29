@@ -18,8 +18,11 @@ extern void free_redo_record(Undoptr);
 extern stringpart *get_original_string(labelptr);
 extern short *recover_selectlist(Undoptr);
 extern void free_selection(uselection *);
+extern Boolean window_selects_saved();
+extern void save_window_selects();
+extern void restore_window_selects();
 extern uselection *remember_selection(objinstptr, short *, int);
-extern short *regen_selection(objinstptr, uselection *);
+extern short *regen_selection(objinstptr, uselection *, short *);
 #ifndef TCL_WRAPPER
 extern void undo_call(xcWidget, caddr_t, caddr_t);
 extern void redo_call(xcWidget, caddr_t, caddr_t);
@@ -238,6 +241,8 @@ extern void resizearea(xcWidget, caddr_t, caddr_t);
 void draw_grids(void);
 void draw_fixed(void);
 extern void drawarea(xcWidget, caddr_t, caddr_t);
+extern void redraw_other_windows(objectptr);
+extern void instance_action();
 extern void standard_element_delete(short);
 extern void delete_for_xfer(short, short *, int);
 extern void delete_noundo(short);
@@ -665,6 +670,7 @@ extern void addnewfont(xcWidget, caddr_t, caddr_t);
 
 #ifdef TCL_WRAPPER
 extern Tcl_Obj *tclglobals(objinstptr);
+extern Tcl_Obj *level_handles(Boolean);
 extern Tcl_Obj *tcltoplevel(objinstptr);
 void ratsnest(objinstptr);
 #endif
@@ -695,6 +701,15 @@ extern void copy_bus(Genericlist *, Genericlist *);
 extern Genericlist *is_resolved(genericptr *, pushlistptr, objectptr *);
 extern Boolean highlightnet(objectptr, objinstptr, int, u_char);
 extern void highlightnetlist(objectptr, objinstptr, u_char);
+extern void setglow(objectptr, int, int *, int *);
+extern void drawglow(objectptr);
+
+/* from scope.c */
+
+#ifdef TCL_WRAPPER
+extern void drawscopes(void);
+extern XPoint action_position(int, int);	/* in events.c */
+#endif
 extern int pushnetwork(pushlistptr, objectptr);
 extern Boolean match_buses(Genericlist *, Genericlist *, int);
 extern int onsegment(XPoint *, XPoint *, XPoint *);
@@ -970,6 +985,7 @@ extern void makerefcycle(pointselect *, short);
 extern Boolean hasparameter(labelptr);
 extern void joinlabels(void);
 extern void drawparamlabels(labelptr, short);
+extern stringpart *unlinkparam(stringpart *);
 extern stringpart *nextstringpart(stringpart *, objinstptr);
 extern stringpart *nextstringpartrecompute(stringpart *, objinstptr);
 extern stringpart *makesegment(stringpart **, stringpart *);

@@ -177,6 +177,7 @@ void printhelppix()
     { XCF_Info_Label,	"Make Info Label"},
     { XCF_Swap,		"Go to Symbol or Schematic"},
     { XCF_Connectivity,	"See net connectivity"},
+    { XCF_Action,	"Do the action of a component"},
     { XCF_Sim,		"Generate Sim netlist"},
     { XCF_SPICE,	"Generate SPICE netlist"},
     { XCF_SPICEflat,	"Generate flattened SPICE"},
